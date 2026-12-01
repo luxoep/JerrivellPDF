@@ -88,6 +88,48 @@ def zoom_pan_and_idle(p,url):
 def exclusions(p,url):
  analyzed(p,url);p.get_by_role('button',name='Draw ignored area',exact=True).click();box=p.locator('.compare-hit-layer').first.bounding_box();p.mouse.move(box['x']+box['width']*.08,box['y']+box['height']*.08);p.mouse.down();p.mouse.move(box['x']+box['width']*.3,box['y']+box['height']*.3,steps=8);p.mouse.up();p.get_by_role('button',name='Clear 1 exclusions',exact=True).wait_for();assert p.get_by_role('button',name='Difference CSV',exact=True).is_disabled();p.get_by_role('button',name='Run again',exact=True).click();p.get_by_text('No pixel differences under these settings',exact=True).wait_for();assert len(snap(p)['options']['ignored'])==1;p.get_by_text(re.compile('Qualified result')).wait_for()
  return {'draggedExclusionRecorded':True,'qualifiedZero':True}
+
+def selection_guides(p,url):
+ fresh(p,url);p.evaluate('stats.pages={a:[{width:600,height:800}],b:[{width:900,height:450}]}')
+ for side in ['A','B']:p.get_by_role('button',name=f'Choose {side}',exact=True).click()
+ p.get_by_role('button',name='Compare drawings',exact=True).click();p.locator('.compare-region.selected rect').first.wait_for()
+ def style_samples(selector):
+  result=p.locator(selector).evaluate_all('''elements=>elements.map(el=>{const s=getComputedStyle(el),r=el.getBoundingClientRect();return {stroke:s.strokeWidth,effect:s.vectorEffect,width:r.width,height:r.height}})''')
+  assert result and all(v['stroke']=='1px' and v['effect']=='non-scaling-stroke' for v in result),result
+  return result
+ def markers(selector):
+  result=style_samples(selector)
+  assert all(abs(v[axis]-8)<.08 for v in result for axis in ('width','height')),result
+  return len(result)
+
+ a,b=[layer.bounding_box() for layer in p.locator('.compare-hit-layer').all()]
+ assert abs(a['width']/a['height']-b['width']/b['height'])>.5,(a,b)
+ mask=[image.get_attribute('src') for image in p.locator('.compare-mask').all()]
+ style_samples('.compare-region rect');assert markers('.compare-region-marker')==4
+ zoom=p.get_by_role('button',name='Zoom in comparison',exact=True)
+ zoom.click();zoom.click();p.wait_for_function('document.querySelector(".compare-zoom").textContent==="144%"')
+ assert [image.get_attribute('src') for image in p.locator('.compare-mask').all()]==mask
+ style_samples('.compare-region.selected rect');assert markers('.compare-region-marker')==4
+
+ # Work in the visible extent of the zoomed drawing, keeping geometry independent
+ # of scroll offsets and the extra details strip.
+ svg=p.locator('.compare-hit-layer').first.bounding_box()
+ surface=p.locator('.compare-viewport').first.bounding_box()
+ left,top=max(svg['x'],surface['x']),max(svg['y'],surface['y'])
+ right=min(svg['x']+svg['width'],surface['x']+surface['width'])
+ bottom=min(svg['y']+svg['height'],surface['y']+surface['height'])
+ assert right-left>40 and bottom-top>40,(svg,surface)
+ x1,y1=left+12,top+12;x2,y2=left+37,top+37
+ p.get_by_role('button',name='Point alignment',exact=True).click();p.mouse.click(x1,y1);assert markers('.compare-anchor')==1
+ p.get_by_role('button',name='Draw ignored area',exact=True).click();p.mouse.move(x1,y1);p.mouse.down();p.mouse.move(x2,y2,steps=5)
+ draft=p.locator('.compare-draft').first;draft.wait_for();style_samples('.compare-draft')
+ guide={key:float(draft.get_attribute(key))/1000 for key in ('x','y','width','height')}
+ p.mouse.up();p.get_by_role('button',name='Clear 1 exclusions',exact=True).wait_for();style_samples('.compare-ignored')
+ zoom.click();style_samples('.compare-ignored')
+ p.get_by_role('button',name='Run again',exact=True).click();p.get_by_text('No pixel differences under these settings',exact=True).wait_for()
+ submitted=snap(p)['options']['ignored'];assert len(submitted)==1 and all(abs(submitted[0][k]-v)<1e-6 for k,v in guide.items()),(submitted,guide)
+ return {'oneCssPixelAtMultipleZooms':True,'undistortedMarkersOnMixedPaper':True,'exclusionBoundsPreserved':True,'differenceMaskUnchanged':True}
+
 def alignment(p,url):
  opened(p,url);p.get_by_role('button',name='Point alignment',exact=True).click();boxes=p.locator('.compare-hit-layer').all();a,b=[v.bounding_box() for v in boxes];p.mouse.click(a['x']+a['width']*.2,a['y']+a['height']*.2);p.mouse.click(b['x']+b['width']*.21,b['y']+b['height']*.2);value=float(p.get_by_label('B horizontal offset',exact=True).input_value());assert abs(value+2.1167)<.05,value;assert not calls(p,'start')
  return {'translationOnly':value,'noAutomaticAnalysis':True}
@@ -274,7 +316,7 @@ def main():
    except Exception:time.sleep(.1)
   with sync_playwright()as pw:
    browser=pw.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe',headless=True);context=browser.new_context(viewport={'width':1480,'height':1000});page=context.new_page();page.set_default_timeout(9000);page.on('pageerror',lambda e:report['pageErrors'].append(str(e)))
-   for name,run in [('native-boundary-and-review-export',basic),('stale-result-and-flexible-fields',stale_and_fields),('zoom-pan-overlay-and-idle',zoom_pan_and_idle),('ignored-area-qualification',exclusions),('manual-point-alignment',alignment),('cancel-and-isolated-worker-failure',cancel_crash),('review-close-protection',close_guard),('external-guard-fail-closed',guard),('responsive-stationary-preview',responsive),('mixed-size-fit-and-side-clear',mixed_size_clear),('large-resizable-stable-details',large_detail),('automatic-translation-confirmation',auto_alignment),('multi-page-pairing-and-findings',batches),('restricted-text-and-batch-cancel',text_and_batch_cancel),('translated-button-groups-and-export-spacing',button_layout),('normalized-analysis-mode-coordinates-and-batch',normalized_analysis),('normalized-aspect-and-view-only-fit',normalized_aspect_ratio),('review-project-save-resume-and-changed-source',review_project_resume)]:
+   for name,run in [('native-boundary-and-review-export',basic),('stale-result-and-flexible-fields',stale_and_fields),('zoom-pan-overlay-and-idle',zoom_pan_and_idle),('ignored-area-qualification',exclusions),('one-pixel-selection-guides',selection_guides),('manual-point-alignment',alignment),('cancel-and-isolated-worker-failure',cancel_crash),('review-close-protection',close_guard),('external-guard-fail-closed',guard),('responsive-stationary-preview',responsive),('mixed-size-fit-and-side-clear',mixed_size_clear),('large-resizable-stable-details',large_detail),('automatic-translation-confirmation',auto_alignment),('multi-page-pairing-and-findings',batches),('restricted-text-and-batch-cancel',text_and_batch_cancel),('translated-button-groups-and-export-spacing',button_layout),('normalized-analysis-mode-coordinates-and-batch',normalized_analysis),('normalized-aspect-and-view-only-fit',normalized_aspect_ratio),('review-project-save-resume-and-changed-source',review_project_resume)]:
     case={'name':name}
     try:case.update(status='PASS',result=run(page,url))
     except Exception as e:case.update(status='FAIL',error=str(e),traceback=traceback.format_exc(),body=page.locator('body').inner_text()[:2500])

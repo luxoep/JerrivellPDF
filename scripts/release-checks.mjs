@@ -47,7 +47,7 @@ export async function frontendChecks() {
   await run(process.execPath, ['tests/drawing-compare.mjs']);
   const names = ['compare-phase-two', 'frontend-queue', 'frontend-pages-i18n', 'local-font-canvas', 'overlay-geometry',
     'original-content', 'pdf-stamp-editor', 'pdf-fragments', 'precise-editor', 'printing', 'text-selection', 'reader-experience',
-    'stamp-library', 'document-tools', 'live-preview', 'workbench-experience', 'multi-region', 'performance', 'preview-zoom', 'preview-raster', 'overlay-text', 'overlay-text-editor', 'text-frame', 'number-draft', 'compact-text', 'mark-paths', 'editable-overlays', 'page-rotation-editable', 'editable-project', 'project-app', 'close-document', 'windows-ui'];
+    'stamp-library', 'document-tools', 'live-preview', 'workbench-experience', 'multi-region', 'image-edit-geometry', 'performance', 'preview-zoom', 'preview-raster', 'overlay-text', 'overlay-text-editor', 'text-frame', 'number-draft', 'compact-text', 'mark-paths', 'editable-overlays', 'page-rotation-editable', 'editable-project', 'project-app', 'close-document', 'windows-ui'];
   for (const name of names) await run(process.execPath, [`tests/${name}.mjs`]);
   return ['drawing-compare', ...names];
 }

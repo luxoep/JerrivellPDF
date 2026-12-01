@@ -7,18 +7,19 @@ A local, open-source Windows PDF workspace for everyday documents and mechanical
 
 ## English
 
-### What's new in 0.16.0
+### What's new in 0.16.1
 
-- Drawing comparison uses multiple CPU cores for large tiles. In a local test on one synthetic A1 drawing pair, median 600 DPI analysis time fell from 4.20 s to 3.17 s with identical difference results.
-- The comparison workspace gives more room to drawings. Crop previews request a sharper image after zooming and keep the current image visible in the meantime.
-- Print on one side, flip on the long or short edge, or follow the printer's own settings. Automatic duplex depends on the selected driver.
+- Selection outlines stay one CSS pixel wide at any supported zoom, including page crop and drawing comparison guides.
+- Selection outlines stay thin and consistent across zoom levels and portrait or landscape previews. Polygon vertices stay round and selected content remains clear.
+- Image repair previews align with the full source image, including when thumbnail dimensions are rounded.
+- Moving the pointer off the image clears the eraser guide without a delayed frame bringing it back.
 
-[Release notes and downloads](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.0) · [Validation](docs/VALIDATION.md)
+[Release notes and downloads](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.1) · [Validation](docs/VALIDATION.md)
 
 ### Download and open
 
 1. Install the [Microsoft Edge WebView2 Evergreen Runtime (x64)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) if it is missing. The installer expects the runtime to be present.
-2. Download and run the Windows x64 installer. Check its SHA-256 against the file on the release page. The installer is unsigned. [Download 0.16.0 for Windows x64](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.0/Jerrivell.PDF_0.16.0_x64-setup.exe)
+2. Download and run the Windows x64 installer. Check its SHA-256 against the file on the release page. The installer is unsigned. [Download 0.16.1 for Windows x64](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe)
 3. Open **Jerrivell PDF** from the Windows Start menu. The installed app runs independently of the development toolchain.
 
 ### Work with PDFs
@@ -38,7 +39,7 @@ Search works on readable text layers. OCR is planned. Curve cuts and erasure can
 ### Documentation
 
 - [Quick start](docs/QUICK_START.md) · [Build from source](docs/BUILDING.md) · [Roadmap](docs/ROADMAP.md)
-- [Release history](docs/RELEASES.md) · [0.16.0 release notes](docs/RELEASE_NOTES.md) · [Release validation](docs/VALIDATION.md)
+- [Release history](docs/RELEASES.md) · [0.16.1 release notes](docs/RELEASE_NOTES.md) · [Release validation](docs/VALIDATION.md)
 - [Publication and asset provenance](PUBLICATION.md) · [Licenses and notices](THIRD_PARTY_NOTICES.md)
 
 The performance roadmap covers further reading improvements and optional GPU evaluation. [CPU and GPU acceleration plan](docs/ROADMAP.md#next-optimization--cpu-and-gpu-acceleration)
@@ -49,18 +50,19 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 
 一个面向日常文档和机械图纸的 Windows 开源 PDF 工作台。阅读、编辑、打印和图纸对比都在本机执行。
 
-### 0.16.0 更新
+### 0.16.1 更新
 
-- 大瓦片图纸对比使用 CPU 多核。本机一对合成 A1 图纸在 600 DPI 下的分析中位耗时从 4.20 秒降至 3.17 秒，差异结果一致。
-- 图纸对比顶部更紧凑，画面可用空间增加。裁剪预览缩放停稳后换用清晰图像，等待期间保留当前画面。
-- 打印支持单面、双面长边翻转、双面短边翻转和跟随打印机。自动双面取决于所选驱动。
+- 选区边框固定为 1 CSS 像素，覆盖页面裁剪及图纸对比等工具。
+- 横纵预览和不同缩放下，选区轮廓保持细且一致；多边形顶点保持圆形，选中内容清晰可见。
+- 图像修复预览按完整源图对齐，避免缩略图尺寸取整造成细小错位。
+- 鼠标移出图像后及时清除橡皮擦引导圈，待执行帧不会让旧光标重新出现。
 
-[发布说明与下载](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.0) · [发布验证](docs/VALIDATION.zh-CN.md)
+[发布说明与下载](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.1) · [发布验证](docs/VALIDATION.zh-CN.md)
 
 ### 下载并打开
 
 1. 如本机缺少运行环境，先安装 [Microsoft Edge WebView2 Evergreen Runtime（x64）](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。安装器使用系统已有的运行环境。
-2. 下载并运行 Windows x64 安装包。可用发布页提供的 SHA-256 核对文件。安装包尚未签名。[下载 0.16.0 Windows x64 安装包](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.0/Jerrivell.PDF_0.16.0_x64-setup.exe)
+2. 下载并运行 Windows x64 安装包。可用发布页提供的 SHA-256 核对文件。安装包尚未签名。[下载 0.16.1 Windows x64 安装包](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe)
 3. 从 Windows 开始菜单打开 **Jerrivell PDF**。安装后的程序可独立运行，无需配置开发工具链。
 
 ### 常用操作
@@ -80,7 +82,7 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 ### 文档入口
 
 - [快速开始](docs/QUICK_START.zh-CN.md) · [从源码构建](docs/BUILDING.zh-CN.md) · [路线图](docs/ROADMAP.zh-CN.md)
-- [版本索引](docs/RELEASES.zh-CN.md) · [0.16.0 发布说明](docs/RELEASE_NOTES.zh-CN.md) · [发布验证](docs/VALIDATION.zh-CN.md)
+- [版本索引](docs/RELEASES.zh-CN.md) · [0.16.1 发布说明](docs/RELEASE_NOTES.zh-CN.md) · [发布验证](docs/VALIDATION.zh-CN.md)
 - [发布材料与来源](PUBLICATION.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 后续继续优化多文档阅读，并评估可选的 GPU 加速。[CPU 与 GPU 加速规划](docs/ROADMAP.zh-CN.md#下一步优化--cpu-与-gpu-加速)

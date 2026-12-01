@@ -5,30 +5,35 @@ import { constrainedMarkPoint, createMarkGeometry, isMultiPointTool, lineDash, m
 import type { MarkGeometry, MarkPoint, MarkSettings } from '../markGeometry';
 import { useI18n } from '../i18n';
 
-export function MarkShape({ mark, color }: { mark: MarkGeometry; color: string }) {
+export function MarkShape({ mark, color, selectionGuide = false }: { mark: MarkGeometry; color: string; selectionGuide?: boolean }) {
   const points = mark.points.map(point => ({ x: point.x * mark.pageWidth, y: point.y * mark.pageHeight }));
   if (points.length < 2) return null;
   const first = points[0], last = points[points.length - 1];
   const x = Math.min(first.x, last.x), y = Math.min(first.y, last.y), width = Math.abs(last.x - first.x), height = Math.abs(last.y - first.y);
+  // A temporary selection guide is UI, not a physical PDF stroke. Apply the
+  // vector effect to each shape (it is not inherited), leaving authored marks
+  // and the geometry/crop payload exactly as before.
+  const guide = selectionGuide ? { strokeWidth: 1, vectorEffect: 'non-scaling-stroke' as const } : {};
   let shape;
-  if (mark.tool === 'highlight' || mark.tool === 'block') shape = <rect x={x} y={y} width={width} height={height} fill={color} stroke="none"/>;
-  else if (mark.tool === 'rectangle') shape = <rect x={x} y={y} width={width} height={height}/>;
-  else if (mark.tool === 'ellipse') shape = <ellipse cx={x + width / 2} cy={y + height / 2} rx={width / 2} ry={height / 2}/>;
-  else shape = <polyline points={points.map(point => `${point.x},${point.y}`).join(' ')}/>;
+  if (mark.tool === 'highlight' || mark.tool === 'block') shape = <rect x={x} y={y} width={width} height={height} fill={color} stroke="none" {...guide}/>;
+  else if (mark.tool === 'rectangle') shape = <rect x={x} y={y} width={width} height={height} {...guide}/>;
+  else if (mark.tool === 'ellipse') shape = <ellipse cx={x + width / 2} cy={y + height / 2} rx={width / 2} ry={height / 2} {...guide}/>;
+  else shape = <polyline points={points.map(point => `${point.x},${point.y}`).join(' ')} {...guide}/>;
   return <g fill="none" stroke={color} strokeWidth={mark.lineWidth} strokeLinecap="round" strokeLinejoin="round">
       <g strokeDasharray={lineDash(mark.lineStyle, mark.lineWidth).join(' ')}>{shape}</g>
-      {markArrowPaths(mark).map((path, index) => <polyline key={index} points={path.map(point => `${point.x},${point.y}`).join(' ')}/>)}
+      {markArrowPaths(mark).map((path, index) => <polyline key={index} points={path.map(point => `${point.x},${point.y}`).join(' ')} {...guide}/>)}
     </g>;
 }
 
-export function MarkPreview({ mark, color, opacity }: { mark: MarkGeometry; color: string; opacity: number }) {
-  return <svg className="mark-preview" viewBox={`0 0 ${mark.pageWidth} ${mark.pageHeight}`} preserveAspectRatio="none" aria-hidden="true" style={{ opacity }}><MarkShape mark={mark} color={color}/></svg>;
+export function MarkPreview({ mark, color, opacity, selectionGuide = false }: { mark: MarkGeometry; color: string; opacity: number; selectionGuide?: boolean }) {
+  return <svg className="mark-preview" viewBox={`0 0 ${mark.pageWidth} ${mark.pageHeight}`} preserveAspectRatio="none" aria-hidden="true" style={{ opacity }}><MarkShape mark={mark} color={color} selectionGuide={selectionGuide}/></svg>;
 }
 
 interface PathGesture { points: MarkPoint[]; bounds: DOMRect; settings: MarkSettings }
-export function MarkLayer({ settings, pageWidth, pageHeight, disabled, onBegin, onComplete }: {
+export function MarkLayer({ settings, pageWidth, pageHeight, disabled, onBegin, onComplete, selectionGuide = false }: {
   settings: MarkSettings; pageWidth: number; pageHeight: number; disabled: boolean;
   onBegin: () => void; onComplete: (mark: MarkGeometry, settings: MarkSettings) => void;
+  selectionGuide?: boolean;
 }) {
   const { t } = useI18n();
   const [preview, setPreview] = useState<MarkGeometry | null>(null);
@@ -117,6 +122,6 @@ export function MarkLayer({ settings, pageWidth, pageHeight, disabled, onBegin, 
       appendPoint(path.current, pathPoint(event, path.current)); finishPath();
     }}
     onPointerMove={move} onPointerUp={event => finish(event)} onPointerCancel={event => { if (path.current) reset(); else finish(event, true); }} onLostPointerCapture={event => finish(event, true)}>
-    {preview && <MarkPreview mark={preview} color={activeSettings.color} opacity={activeSettings.opacity}/>}
+    {preview && <MarkPreview mark={preview} color={activeSettings.color} opacity={activeSettings.opacity} selectionGuide={selectionGuide}/>}
   </div>;
 }

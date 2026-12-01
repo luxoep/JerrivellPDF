@@ -71,9 +71,10 @@ export function RegionSelection({ image, crop, shape, onChange, onPreview, disab
       <img src={image.dataUrl} alt={t('PDF 整页预览，可框选区域', 'PDF page preview with selectable region')} draggable={false}/>
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
         <defs><mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="1" height="1"><rect width="1" height="1" fill="white"/>{selectedRegions.map((region,n) => <polygon key={n} points={outlineString(selectionOutline(region))} fill="black" fillRule="evenodd"/>)}</mask></defs>
-        {selected && <rect width="1" height="1" fill="#243e4e4b" mask={`url(#${maskId})`}/>}
-        {selectedRegions.map((region,n) => <polygon key={n} points={outlineString(selectionOutline(region))} fill="#829aaf1c" stroke="#456b89" strokeWidth=".0025"/>)}
-        {draft.length > 0 && <><polyline points={outlineString(draft)} fill="none" stroke="#456b89" strokeWidth=".003"/>{shape === 'polygon' && draft.map((p, n) => <ellipse key={n} cx={p.x} cy={p.y} rx=".004" ry=".004" fill="#9a603d"/>)}</>}
+        {selected && <rect width="1" height="1" fill="#243e4e2e" mask={`url(#${maskId})`}/>}
+        {selectedRegions.map((region,n) => <polygon key={n} data-region-outline points={outlineString(selectionOutline(region))} fill="none" stroke="#456b89" strokeWidth={1} vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>)}
+        {draft.length > 0 && <polyline data-region-outline points={outlineString(draft)} fill="none" stroke="#456b89" strokeWidth={1} vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>}
+        {shape === 'polygon' && draft.map((p, n) => <line key={n} data-region-vertex x1={p.x} y1={p.y} x2={p.x} y2={p.y} stroke="#9a603d" strokeWidth={4} vectorEffect="non-scaling-stroke" strokeLinecap="round"/>)}
       </svg>
     </div>;
   return <div className={`region-selection${zoomable ? ' is-zoomable' : ''}`} onKeyDown={event => {

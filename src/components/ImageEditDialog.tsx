@@ -85,7 +85,7 @@ export function ImageEditDialog({ image, title, onApply, onClose, onBusyChange, 
   const paintedStrokes = (values: EraseStroke[], color: string) => values.map((value, n) => <polyline key={n} points={outlineString(value.points.length === 1 ? [value.points[0], value.points[0]] : value.points, image.width, image.height)} fill="none" stroke={color} strokeWidth={value.width} strokeLinecap="round" strokeLinejoin="round"/>);
   const pixels = (id: string, interactive = false) => <svg viewBox={`0 0 ${image.width} ${image.height}`} width="100%" height="100%" className={interactive ? 'pixel-erase-surface' : ''}
     onPointerDown={interactive ? event => { if (working || event.button !== 0) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); const bounds = event.currentTarget.getBoundingClientRect(); const next = { points: [location(event, bounds)], width: brush, mode: eraseMode }; active.current = { pointer: event.pointerId, bounds, stroke: next }; setStroke(next); } : undefined}
-    onPointerMove={interactive ? move : undefined} onPointerUp={interactive ? event => finish(event) : undefined} onPointerCancel={interactive ? event => finish(event, true) : undefined} onLostPointerCapture={interactive ? event => finish(event, true) : undefined} onPointerLeave={interactive ? () => { if (!active.current) setCursor(null); } : undefined}>
+    onPointerMove={interactive ? move : undefined} onPointerUp={interactive ? event => finish(event) : undefined} onPointerCancel={interactive ? event => finish(event, true) : undefined} onLostPointerCapture={interactive ? event => finish(event, true) : undefined} onPointerLeave={interactive ? () => { if (!active.current) { latestCursor.current = null; setCursor(null); } } : undefined}>
     <defs>
       <mask id={`${id}-erase`} maskUnits="userSpaceOnUse" x={0} y={0} width={image.width} height={image.height}><rect width={image.width} height={image.height} fill="white"/>{paintedStrokes(transparentStrokes, 'black')}</mask>
       <clipPath id={`${id}-crop`}>{crop ? selectionRegions(crop).map((region,n) => <polygon key={n} points={outlineString(selectionOutline(region), image.width, image.height)} fillRule="evenodd" clipRule="evenodd"/>) : <rect width={image.width} height={image.height}/>}</clipPath>
@@ -95,8 +95,10 @@ export function ImageEditDialog({ image, title, onApply, onClose, onBusyChange, 
       </>}
     </defs>
     <g mask={`url(#${id}-erase)`} clipPath={`url(#${id}-crop)`}>
-      <image href={largeImage ? image.dataUrl : repairResult ?? image.dataUrl} width={image.width} height={image.height} mask={activeRepair.length ? `url(#${id}-original)` : undefined}/>
-      {activeRepair.length > 0 && <image href={repairResult} width={image.width} height={image.height} mask={`url(#${id}-repair)`}/>}
+      {/* Native preview dimensions can round by one pixel. Map its full raster
+          to the source rectangle so repair masks and brush coordinates agree. */}
+      <image href={largeImage ? image.dataUrl : repairResult ?? image.dataUrl} width={image.width} height={image.height} preserveAspectRatio="none" mask={activeRepair.length ? `url(#${id}-original)` : undefined}/>
+      {activeRepair.length > 0 && <image href={repairResult} width={image.width} height={image.height} preserveAspectRatio="none" mask={`url(#${id}-repair)`}/>}
     </g>
     {interactive && stroke?.mode === 'repair' && <polyline points={outlineString(stroke.points.length === 1 ? [stroke.points[0],stroke.points[0]] : stroke.points,image.width,image.height)} fill="none" stroke="#db9a4b77" strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none"/>}
     {interactive && cursor && <circle cx={cursor.x * image.width} cy={cursor.y * image.height} r={brush / 2} fill="#fff4" stroke="#456b89" strokeWidth={1} vectorEffect="non-scaling-stroke" pointerEvents="none"/>}

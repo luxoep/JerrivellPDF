@@ -333,18 +333,26 @@ export default function CompareApp(){
 
   const layer=(side:'a'|'b'|'mix')=>{
     const mixed=side==='mix',g=geometry(side),picture=side!=='mix'&&unified?sourceViews[side]:side==='b'?preview?.b:preview?.a;if(!picture||!frame)return null;const bOpacity=mode==='curtain'?1:mode==='blink'?(blink?1:0):alpha;
+    // The overlay's viewBox uses frame units. Give target padding and markers a
+    // fixed size in CSS pixels even when the paper is zoomed or its aspect changes.
+    const unitsX=g.rect.width*1000/g.width,unitsY=g.rect.height*1000/g.height;
     return <div className="compare-sheet" style={{width:g.width,height:g.height}} data-source-side={side}>
       <img className="compare-paper-image" src={picture.dataUrl} alt={tr(side==='b'?'新版 B 页面':'旧版 A 页面',side==='b'?'New page B':'Old page A')} draggable={false}/>
       {mixed&&preview&&<img className="compare-paper-image compare-b-image" src={preview.b.dataUrl} alt={tr('新版 B 叠加','New page B overlay')} draggable={false} style={{opacity:bOpacity,clipPath:mode==='curtain'?`inset(0 ${(1-alpha)*100}% 0 0)`:undefined}}/>}
       {showDiff&&report&&!stale&&<img className="compare-mask" src={report.mask.dataUrl} alt={tr('差异精确高亮','Exact difference highlights')} draggable={false} style={{left:-g.rect.x/g.rect.width*g.width,top:-g.rect.y/g.rect.height*g.height,width:g.width/g.rect.width,height:g.height/g.rect.height}}/>}
       <svg className={`compare-hit-layer tool-${tool}`} data-side={side} viewBox={`${g.rect.x*1000} ${g.rect.y*1000} ${g.rect.width*1000} ${g.rect.height*1000}`} preserveAspectRatio="none" onPointerDown={event=>pointerDown(event,side)} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={()=>{pointerStart.current=null;panGesture.current=null;setDraft(null)}}>
-        {!stale&&showDiff&&report?.regions.map(region=><g key={region.id} role="button" tabIndex={tool==='pan'?0:-1} aria-label={tr(`定位差异 ${region.id}`,`Locate difference ${region.id}`)} className={`compare-region ${region.id===selected?'selected':''}`} onClick={()=>{if(tool==='pan')focusRegion(region)}} onKeyDown={event=>{if(event.key==='Enter')focusRegion(region)}}>
-          <rect x={region.bounds.x*1000-2} y={region.bounds.y*1000-2} width={Math.max(region.bounds.width*1000+4,8)} height={Math.max(region.bounds.height*1000+4,8)}/>
-          <circle cx={region.point[0]*1000} cy={region.point[1]*1000} r={Math.max(2.5,4000/canvasWidth)}/>
-        </g>)}
+        {!stale&&showDiff&&report?.regions.map(region=>{
+          const {x,y,width,height}=region.bounds;
+          const targetWidth=Math.max(width*1000+4*unitsX,8*unitsX);
+          const targetHeight=Math.max(height*1000+4*unitsY,8*unitsY);
+          return <g key={region.id} role="button" tabIndex={tool==='pan'?0:-1} aria-label={tr(`定位差异 ${region.id}`,`Locate difference ${region.id}`)} className={`compare-region ${region.id===selected?'selected':''}`} onClick={()=>{if(tool==='pan')focusRegion(region)}} onKeyDown={event=>{if(tool==='pan'&&(event.key==='Enter'||event.key===' ')){event.preventDefault();focusRegion(region)}}}>
+            <rect x={(x+width/2)*1000-targetWidth/2} y={(y+height/2)*1000-targetHeight/2} width={targetWidth} height={targetHeight}/>
+            <ellipse className="compare-region-marker" cx={region.point[0]*1000} cy={region.point[1]*1000} rx={4*unitsX} ry={4*unitsY}/>
+          </g>;
+        })}
         {ignored.map((r,i)=><rect key={i} className="compare-ignored" x={r.x*1000} y={r.y*1000} width={r.width*1000} height={r.height*1000}/>)}
         {draft&&<rect className="compare-draft" x={draft.x*1000} y={draft.y*1000} width={draft.width*1000} height={draft.height*1000}/>}
-        {tool==='align'&&side==='a'&&alignPoint&&<circle className="compare-anchor" cx={alignPoint[0]*1000} cy={alignPoint[1]*1000} r="5"/>}
+        {tool==='align'&&side==='a'&&alignPoint&&<ellipse className="compare-anchor" cx={alignPoint[0]*1000} cy={alignPoint[1]*1000} rx={4*unitsX} ry={4*unitsY}/>}
       </svg>
     </div>;
   };

@@ -21,8 +21,18 @@ const changes=[],previews=[];const props={image:{id:'source',dataUrl:'data:image
 const ui=harness(region.RegionSelection,props),surface={getBoundingClientRect:()=>({left:0,top:0,width:200,height:300}),focus(){},setPointerCapture(){},hasPointerCapture:()=>true,releasePointerCapture(){}};
 const pointer=(x,y)=>({button:0,pointerId:1,clientX:x,clientY:y,currentTarget:surface,preventDefault(){}});
 function group(){const tree=ui.render();const node=walk(tree,node=>node.props.role==='group')[0];node.props.ref.current=surface;return node;}
+function checkOutlines(expected) {
+  const outlines = walk(ui.render(), node => 'data-region-outline' in node.props);
+  assert.deepEqual(outlines.map(node => node.type), expected);
+  for (const { props: stroke } of outlines) {
+    assert.equal(stroke.strokeWidth, 1);
+    assert.equal(stroke.vectorEffect, 'non-scaling-stroke');
+  }
+}
 let node=group();node.props.onPointerDown(pointer(40,60));node.props.onPointerMove(pointer(160,180));assert.ok(previews.at(-1));node.props.onPointerUp(pointer(160,180));assert.deepEqual(changes[0],{x:.2,y:.2,width:.6000000000000001,height:.39999999999999997});
+props.crop = changes[0]; checkOutlines(['polygon']);
 props.shape='ellipse';node=group();node.props.onPointerDown(pointer(20,30));node.props.onPointerUp(pointer(180,270));assert.equal(changes.at(-1).points.length,96);
+props.crop = changes.at(-1); checkOutlines(['polygon']);
 props.shape='polygon';node=group();for(const [x,y]of[[20,20],[180,20],[80,270]]){node=group();node.props.onPointerDown(pointer(x,y));}let tree=ui.render();walk(tree,n=>n.type==='button'&&label(n)==='Close polygon')[0].props.onClick();assert.equal(changes.at(-1).points.length,3);
 props.shape='lasso';node=group();node.props.onPointerDown(pointer(20,20));node.props.onPointerMove(pointer(170,40));node.props.onPointerMove(pointer(140,200));node.props.onPointerUp(pointer(30,190));assert.ok(changes.at(-1).points.length>=3);
 const before=changes.length;node=group();node.props.onPointerDown(pointer(20,20));node.props.onPointerMove(pointer(170,40));node.props.onPointerCancel(pointer(170,40));assert.equal(changes.length,before);

@@ -3,7 +3,7 @@
 
 [English](ROADMAP.md) · [项目首页](../README.md)
 
-下一步优先改善 Windows 上的阅读清晰度、多文档操作和图纸对比速度，以 0.15.1 为基线。当前版本已支持可编辑项目、分屏编辑、查找高亮和图纸复核。[当前版本](RELEASES.zh-CN.md) · [0.16.0 发布验证](VALIDATION.zh-CN.md)
+下一步优先改善 Windows 上的阅读清晰度、多文档操作和图纸对比速度，以 0.15.1 为基线。当前版本已支持可编辑项目、分屏编辑、查找高亮和图纸复核。[当前版本](RELEASES.zh-CN.md) · [0.16.1 发布验证](VALIDATION.zh-CN.md)
 
 ## 下一步优化 · CPU 与 GPU 加速
 
