@@ -29,7 +29,9 @@ pub(super) fn check_image_dimensions(width: u32, height: u32) -> Result<(), Stri
         || height > MAX_DECODE_SIDE
         || u64::from(width) * u64::from(height) > MAX_ASSET_PIXELS
     {
-        return Err(invalid("图片尺寸超过限制；最多 1600 万像素，单边最多 8192 像素。"));
+        return Err(invalid(
+            "图片尺寸超过限制；最多 1600 万像素，单边最多 8192 像素。",
+        ));
     }
     Ok(())
 }
@@ -86,19 +88,30 @@ fn encode_png(image: &DynamicImage) -> Result<Vec<u8>, String> {
     Ok(encoded.into_inner())
 }
 
-fn fragment_pixels(mut pixels: image::RgbaImage, crop: &PdfStampCrop, remove_white: bool, trim: bool) -> image::RgbaImage {
+fn fragment_pixels(
+    mut pixels: image::RgbaImage,
+    crop: &PdfStampCrop,
+    remove_white: bool,
+    trim: bool,
+) -> image::RgbaImage {
     let (width, height) = pixels.dimensions();
     if !crop.points.is_empty() || !crop.regions.is_empty() {
         super::image_edit::crop_mask(&mut pixels, crop);
     }
     let left = ((crop.x * width as f32).floor() as u32).min(width - 1);
     let top = ((crop.y * height as f32).floor() as u32).min(height - 1);
-    let right = (((crop.x + crop.width) * width as f32).ceil() as u32).min(width).max(left + 1);
-    let bottom = (((crop.y + crop.height) * height as f32).ceil() as u32).min(height).max(top + 1);
+    let right = (((crop.x + crop.width) * width as f32).ceil() as u32)
+        .min(width)
+        .max(left + 1);
+    let bottom = (((crop.y + crop.height) * height as f32).ceil() as u32)
+        .min(height)
+        .max(top + 1);
     pixels = image::imageops::crop_imm(&pixels, left, top, right - left, bottom - top).to_image();
     if remove_white {
         for pixel in pixels.pixels_mut() {
-            if pixel.0[0] >= 245 && pixel.0[1] >= 245 && pixel.0[2] >= 245 { pixel.0 = [0, 0, 0, 0]; }
+            if pixel.0[0] >= 245 && pixel.0[1] >= 245 && pixel.0[2] >= 245 {
+                pixel.0 = [0, 0, 0, 0];
+            }
         }
     }
     if trim {
@@ -112,7 +125,9 @@ fn fragment_pixels(mut pixels: image::RgbaImage, crop: &PdfStampCrop, remove_whi
             }
         }
         pixels = match bounds {
-            Some((l, t, r, b)) => image::imageops::crop_imm(&pixels, l, t, r-l+1, b-t+1).to_image(),
+            Some((l, t, r, b)) => {
+                image::imageops::crop_imm(&pixels, l, t, r - l + 1, b - t + 1).to_image()
+            }
             None => image::RgbaImage::new(1, 1),
         };
     }
@@ -123,7 +138,14 @@ fn fragment_pixels(mut pixels: image::RgbaImage, crop: &PdfStampCrop, remove_whi
 mod fragment_tests {
     use super::*;
     fn region(x: f32, width: f32) -> PdfStampCrop {
-        PdfStampCrop { x, y: 0.0, width, height: 1.0, points: vec![], regions: vec![] }
+        PdfStampCrop {
+            x,
+            y: 0.0,
+            width,
+            height: 1.0,
+            points: vec![],
+            regions: vec![],
+        }
     }
     #[test]
     fn separate_regions_retain_their_own_pixels_without_mutating_source() {
@@ -132,7 +154,8 @@ mod fragment_tests {
         source.put_pixel(60, 30, image::Rgba([30, 90, 190, 255]));
         let first = fragment_pixels(source.clone(), &region(0.0, 0.5), false, false);
         let second = fragment_pixels(source.clone(), &region(0.5, 0.5), false, false);
-        assert_eq!(first.dimensions(), (50, 80)); assert_eq!(second.dimensions(), (50, 80));
+        assert_eq!(first.dimensions(), (50, 80));
+        assert_eq!(second.dimensions(), (50, 80));
         assert_eq!(first.get_pixel(10, 20).0, [180, 40, 20, 255]);
         assert_eq!(second.get_pixel(10, 30).0, [30, 90, 190, 255]);
         assert_eq!(source.dimensions(), (100, 80));
@@ -141,13 +164,18 @@ mod fragment_tests {
     #[test]
     fn freeform_fragment_has_transparent_outside_and_opt_in_white_key() {
         let mut crop = region(0.0, 1.0);
-        crop.points = vec![ImagePoint{x:0.0,y:0.0}, ImagePoint{x:1.0,y:0.0}, ImagePoint{x:0.0,y:1.0}];
+        crop.points = vec![
+            ImagePoint { x: 0.0, y: 0.0 },
+            ImagePoint { x: 1.0, y: 0.0 },
+            ImagePoint { x: 0.0, y: 1.0 },
+        ];
         let source = image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 255, 255, 255]));
         let kept = fragment_pixels(source.clone(), &crop, false, false);
         assert_eq!(kept.get_pixel(10, 10).0, [255, 255, 255, 255]);
         assert_eq!(kept.get_pixel(90, 90).0[3], 0);
         let keyed = fragment_pixels(source, &crop, true, true);
-        assert_eq!(keyed.dimensions(), (1, 1)); assert_eq!(keyed.get_pixel(0, 0).0[3], 0);
+        assert_eq!(keyed.dimensions(), (1, 1));
+        assert_eq!(keyed.get_pixel(0, 0).0[3], 0);
     }
     #[test]
     fn transparent_trim_retains_a_pale_colored_pixel() {
@@ -266,10 +294,23 @@ impl<'a> PdfEngine<'a> {
 
     /// Crop one immutable page snapshot into separate reusable fragments. No file
     /// reread or additional PDF rendering, and no partially committed batch.
-    pub fn create_image_fragments(&mut self, asset_id: &str, crops: &[PdfStampCrop], remove_white: bool, trim: bool) -> Result<Vec<ImageAssetInfo>, String> {
-        if crops.is_empty() || crops.len() > 16 { return Err(invalid("一次须生成 1～16 个片段。")); }
-        for crop in crops { super::image_edit::validate_crop(crop)?; }
-        let source = self.assets.get(asset_id).ok_or_else(|| invalid("来源页面快照已失效，请重新载入来源页。"))?;
+    pub fn create_image_fragments(
+        &mut self,
+        asset_id: &str,
+        crops: &[PdfStampCrop],
+        remove_white: bool,
+        trim: bool,
+    ) -> Result<Vec<ImageAssetInfo>, String> {
+        if crops.is_empty() || crops.len() > 16 {
+            return Err(invalid("一次须生成 1～16 个片段。"));
+        }
+        for crop in crops {
+            super::image_edit::validate_crop(crop)?;
+        }
+        let source = self
+            .assets
+            .get(asset_id)
+            .ok_or_else(|| invalid("来源页面快照已失效，请重新载入来源页。"))?;
         let pixels = normalized_image(&source.png, true)?.into_rgba8();
         let source_paths = source.source_paths.clone();
         let before: std::collections::HashSet<_> = self.assets.keys().cloned().collect();
@@ -280,9 +321,15 @@ impl<'a> PdfEngine<'a> {
             for crop in crops {
                 let image = fragment_pixels(pixels.clone(), crop, remove_white, trim);
                 decoded += image.width() as u64 * image.height() as u64 * 4;
-                if decoded > 64 * 1024 * 1024 { return Err(invalid("本批片段解码量超过 64 MiB，请分批生成或缩小选区。")); }
+                if decoded > 64 * 1024 * 1024 {
+                    return Err(invalid("本批片段解码量超过 64 MiB，请分批生成或缩小选区。"));
+                }
                 let info = self.store_image(DynamicImage::ImageRgba8(image), None)?;
-                if info.data_url.len() > MAX_REGISTER_DATA_URL { return Err(invalid("片段 PNG 超过 150 万字节，请缩小选区或拆为更小片段。")); }
+                if info.data_url.len() > MAX_REGISTER_DATA_URL {
+                    return Err(invalid(
+                        "片段 PNG 超过 150 万字节，请缩小选区或拆为更小片段。",
+                    ));
+                }
                 output.push(info);
             }
             Ok(output)
@@ -291,7 +338,11 @@ impl<'a> PdfEngine<'a> {
             Ok(output) => {
                 for info in &output {
                     let asset = self.assets.get_mut(&info.id).unwrap();
-                    for path in &source_paths { if !asset.source_paths.contains(path) { asset.source_paths.push(path.clone()); } }
+                    for path in &source_paths {
+                        if !asset.source_paths.contains(path) {
+                            asset.source_paths.push(path.clone());
+                        }
+                    }
                 }
                 Ok(output)
             }
@@ -424,8 +475,20 @@ impl<'a> PdfEngine<'a> {
                 .as_image()
                 .map_err(pdf_error)?
                 .into_rgba8();
-            let whole = PdfStampCrop { x: 0.0, y: 0.0, width: 1.0, height: 1.0, points: vec![], regions: vec![] };
-            DynamicImage::ImageRgba8(fragment_pixels(pixels, crop.unwrap_or(&whole), remove_white_background, trim_transparent_margins))
+            let whole = PdfStampCrop {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+                points: vec![],
+                regions: vec![],
+            };
+            DynamicImage::ImageRgba8(fragment_pixels(
+                pixels,
+                crop.unwrap_or(&whole),
+                remove_white_background,
+                trim_transparent_margins,
+            ))
         };
         drop(document);
         let image = self.store_image(image, Some(path))?;

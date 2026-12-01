@@ -60,7 +60,9 @@ impl<'a> PdfEngine<'a> {
 
     pub fn generate_pages(&mut self, request: &GeneratePages) -> Result<DocumentInfo, String> {
         match request {
-            GeneratePages::EraseRegions { page, regions } => return self.erase_regions(page, regions),
+            GeneratePages::EraseRegions { page, regions } => {
+                return self.erase_regions(page, regions)
+            }
             GeneratePages::CutFeature { page, region } => return self.cut_feature(page, region),
             _ => {}
         }

@@ -2,8 +2,12 @@
 //! Streaming run components. No area filter: a single changed pixel survives.
 use super::types::{Rect, Region};
 use image::{Rgba, RgbaImage};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub x: u32,
     pub end: u32,
@@ -11,6 +15,129 @@ pub struct Run {
     pub kind: u8,
     pub node: usize,
 }
+
+const MIN_PIXELS_PER_THREAD: usize = 256 * 1024;
+
+pub(super) fn classification_threads() -> usize {
+    // Leave capacity for the viewer and keep the classifier bounded even on
+    // machines with many cores. The calling thread handles one of the chunks.
+    thread::available_parallelism()
+        .map_or(1, |cores| cores.get())
+        .saturating_sub(1)
+        .clamp(1, 4)
+}
+
+pub(super) struct TilePixels<'a> {
+    pub old: &'a RgbaImage,
+    pub new: &'a RgbaImage,
+    pub origin: [u32; 2],
+    pub threshold: u8,
+    pub exclusions: &'a [(u32, u32, u32, u32)],
+    pub token: &'a AtomicBool,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct PixelCounts {
+    pub changed: u64,
+    pub ignored: u64,
+}
+
+impl TilePixels<'_> {
+    pub(super) fn append_runs(
+        &self,
+        rows: &mut [Vec<Run>],
+        thread_limit: usize,
+    ) -> Result<PixelCounts, String> {
+        debug_assert_eq!(self.old.dimensions(), self.new.dimensions());
+        debug_assert_eq!(self.old.height() as usize, rows.len());
+        let threads = thread_limit
+            .min(self.old.width() as usize * rows.len() / MIN_PIXELS_PER_THREAD)
+            .min(rows.len());
+        if threads <= 1 {
+            return self.classify_rows(0, rows);
+        }
+
+        // Disjoint output slices keep the row order used by seam merging.
+        thread::scope(|scope| {
+            let rows_per_thread = rows.len().div_ceil(threads);
+            let (first, rest) = rows.split_at_mut(rows_per_thread);
+            let mut workers = Vec::with_capacity(threads - 1);
+            for (index, chunk) in rest.chunks_mut(rows_per_thread).enumerate() {
+                let start_row = (index + 1) * rows_per_thread;
+                let worker = thread::Builder::new()
+                    .spawn_scoped(scope, move || self.classify_rows(start_row, chunk))
+                    .map_err(|_| "无法启动对比像素处理线程。")?;
+                workers.push(worker);
+            }
+            let mut counts = self.classify_rows(0, first)?;
+            for worker in workers {
+                let result = worker.join().map_err(|_| "对比像素处理失败。")??;
+                counts.changed += result.changed;
+                counts.ignored += result.ignored;
+            }
+            Ok(counts)
+        })
+    }
+
+    fn classify_rows(
+        &self,
+        start_row: usize,
+        rows: &mut [Vec<Run>],
+    ) -> Result<PixelCounts, String> {
+        let [x, y] = self.origin;
+        let stride = self.old.width() as usize * 4;
+        let mut counts = PixelCounts::default();
+        for (index, row) in rows.iter_mut().enumerate() {
+            if self.token.load(Ordering::Acquire) {
+                return Err("COMPARE_CANCELLED".into());
+            }
+            let row_index = start_row + index;
+            let gy = y + row_index as u32;
+            let bytes = row_index * stride..(row_index + 1) * stride;
+            let a_pixels = self.old.as_raw()[bytes.clone()].chunks_exact(4);
+            let b_pixels = self.new.as_raw()[bytes].chunks_exact(4);
+            let mut pending: Option<Run> = None;
+            for (lx, (a, b)) in a_pixels.zip(b_pixels).enumerate() {
+                let gx = x + lx as u32;
+                let excluded = self.exclusions.iter().any(|&(left, top, right, bottom)| {
+                    gx >= left && gx < right && gy >= top && gy < bottom
+                });
+                let kind = if excluded {
+                    counts.ignored += 1;
+                    0
+                } else {
+                    classify(a, b, self.threshold)
+                };
+                if kind != 0 {
+                    counts.changed += 1;
+                    if let Some(run) = &mut pending {
+                        if run.kind == kind {
+                            run.end = gx + 1;
+                            continue;
+                        }
+                    }
+                }
+                if let Some(run) = pending.take() {
+                    row.push(run);
+                }
+                if kind != 0 {
+                    pending = Some(Run {
+                        x: gx,
+                        end: gx + 1,
+                        y: gy,
+                        kind,
+                        node: 0,
+                    });
+                }
+            }
+            if let Some(run) = pending {
+                row.push(run);
+            }
+        }
+        Ok(counts)
+    }
+}
+
 #[derive(Clone)]
 struct Node {
     parent: usize,
@@ -261,5 +388,71 @@ mod tests {
         assert_eq!(classify(&[0, 0, 0], &[255, 255, 255], 0), 1);
         assert_eq!(classify(&[255, 255, 255], &[254, 255, 255], 0), 3);
         assert_eq!(classify(&[255, 255, 255], &[254, 255, 255], 1), 0);
+    }
+
+    #[test]
+    fn parallel_tiles_keep_exact_row_runs_and_exclusion_counts() {
+        let size = 1024;
+        let mut old = RgbaImage::from_pixel(size, size, Rgba([255; 4]));
+        let mut new = old.clone();
+        for y in 0..size {
+            new.put_pixel(0, y, Rgba([250, 250, 250, 255]));
+            for x in [1, 2, 5, size - 1] {
+                new.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+            }
+            old.put_pixel(3, y, Rgba([0, 0, 0, 255]));
+            new.put_pixel(4, y, Rgba([250, 249, 255, 255]));
+            new.put_pixel(7, y, Rgba([255, 255, 255, 1]));
+        }
+        let token = AtomicBool::new(false);
+        let tile = TilePixels {
+            old: &old,
+            new: &new,
+            origin: [1024, 2048],
+            threshold: 5,
+            exclusions: &[(1029, 2048, 1031, 3072), (1030, 2000, 1031, 4000)],
+            token: &token,
+        };
+        let mut serial = vec![vec![]; size as usize];
+        let mut parallel = serial.clone();
+        let serial_counts = tile.append_runs(&mut serial, 1).unwrap();
+        let parallel_counts = tile.append_runs(&mut parallel, 4).unwrap();
+        assert_eq!(parallel_counts, serial_counts);
+        assert_eq!(parallel, serial);
+        assert_eq!(parallel_counts.changed, u64::from(size) * 5);
+        assert_eq!(parallel_counts.ignored, u64::from(size) * 2);
+        for (offset, row) in parallel.iter().enumerate() {
+            assert_eq!(
+                row.iter()
+                    .map(|run| (run.x, run.end, run.y, run.kind))
+                    .collect::<Vec<_>>(),
+                [
+                    (1025, 1027, 2048 + offset as u32, 2),
+                    (1027, 1028, 2048 + offset as u32, 1),
+                    (1028, 1029, 2048 + offset as u32, 3),
+                    (2047, 2048, 2048 + offset as u32, 2),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn cancelled_tile_returns_no_counts_and_leaves_rows_untouched() {
+        let image = RgbaImage::from_pixel(1024, 1024, Rgba([255; 4]));
+        let token = AtomicBool::new(true);
+        let tile = TilePixels {
+            old: &image,
+            new: &image,
+            origin: [0, 0],
+            threshold: 0,
+            exclusions: &[],
+            token: &token,
+        };
+        let mut rows = vec![vec![]; 1024];
+        assert_eq!(
+            tile.append_runs(&mut rows, 4).unwrap_err(),
+            "COMPARE_CANCELLED"
+        );
+        assert!(rows.iter().all(Vec::is_empty));
     }
 }

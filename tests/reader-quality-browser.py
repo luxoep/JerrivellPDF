@@ -19,9 +19,13 @@ HARNESS=HARNESS.replace("if(command==='render_page_layers')return{background:ima
  // not bitmap sharpness. Native Rust tests verify real 3600/4800px PNGs and line detail.
  return{background:{...image,width:args.targetWidth,height:Math.round(args.targetWidth*800/600)},foreground:[]};}
  if(command==='inspect_page_content')return{objects:[],totalObjects:0,truncated:false,warnings:[]};""")
-HARNESS=HARNESS.replace("createRoot(document.getElementById('root')).render(<App/>);", "window.releaseQualityRaster=()=>{stats.blockRaster=false;for(const resolve of window.qualityWaiters??[])resolve();window.qualityWaiters=[];};createRoot(document.getElementById('root')).render(<App/>);")
+HARNESS=HARNESS.replace("if(command==='render_page')return image;", """if(command==='render_page'){
+ if(stats.blockTool){await new Promise(resolve=>(window.qualityWaiters??=[]).push(resolve));}
+ return {...image,width:args.targetWidth,height:Math.round(args.targetWidth*800/600)};}
+""")
+HARNESS=HARNESS.replace("createRoot(document.getElementById('root')).render(<App/>);", "window.releaseQualityRaster=()=>{stats.blockRaster=false;stats.blockTool=false;for(const resolve of window.qualityWaiters??[])resolve();window.qualityWaiters=[];};createRoot(document.getElementById('root')).render(<App/>);")
 HTML=reader.HTML.replace('reader-writing-harness.tsx','reader-quality-harness.tsx')
-SOURCES=['src/components/PdfViewer.tsx','src/viewerGeometry.ts','src/usePageLayers.ts','src/backend.ts','src/components/LivePageImage.tsx','src/components/PrintDialog.tsx','src/printing.ts','src/ui-polish.css','tests/reader-quality-browser.py']
+SOURCES=['src/components/PdfViewer.tsx','src/viewerGeometry.ts','src/usePageLayers.ts','src/backend.ts','src/components/LivePageImage.tsx','src/components/PageToolPreview.tsx','src/components/PreviewZoom.tsx','src/previewZoom.ts','src/previewRaster.ts','src/components/PrintDialog.tsx','src/printing.ts','src/ui-polish.css','tests/reader-quality-browser.py']
 
 def calls(page):return page.evaluate('stats.calls.filter(item=>item.command==="render_page_layers")')
 def first_page_calls(page):return [c for c in calls(page) if c['args']['page']['pageIndex']==0 and c['args']['targetWidth']>154]
@@ -31,6 +35,34 @@ def wheel_to_400(page):
     page.locator('.continuous-viewport').evaluate("e=>{const b=e.getBoundingClientRect();for(let n=0;n<4;n++)e.dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:-240,bubbles:true,clientX:b.left+150,clientY:b.top+150}));}")
 def stationary_pdf(page):
     return page.locator('.continuous-page').first.evaluate("e=>{let okay=true;for(let p=e;p;p=p.parentElement){const s=getComputedStyle(p);if(Number(s.opacity)!==1||s.transform!=='none')okay=false;}return okay;}")
+
+def crop_zoom(page):
+    dialog=page.get_by_role('dialog',name='Page and batch tools')
+    dialog.get_by_role('button',name='Crop',exact=True).click()
+    canvas=dialog.get_by_role('img',name='Page tool preview',exact=True)
+    canvas.wait_for();pause(page)
+    tool_calls=lambda:page.evaluate('stats.calls.filter(item=>item.command==="render_page").map(item=>item.args.targetWidth)')
+    initial=tool_calls()
+    page.evaluate('stats.blockTool=true')
+    dialog.locator('.preview-zoom-viewport').evaluate("""e=>{
+      const b=e.getBoundingClientRect();
+      for(let n=0;n<5;n++) e.dispatchEvent(new WheelEvent('wheel',{
+        ctrlKey:true,deltaY:-320,bubbles:true,cancelable:true,clientX:b.left+150,clientY:b.top+150
+      }));
+    }""")
+    page.wait_for_function('window.qualityWaiters?.length>0')
+    assert dialog.locator('.preview-zoom-reset').inner_text()=='800%'
+    assert canvas.count()==1 and canvas.is_visible()
+    assert dialog.get_by_role('button',name='Apply to workspace',exact=True).is_enabled()
+    upgraded=tool_calls()
+    assert len(upgraded)==len(initial)+1 and upgraded[-1]>initial[-1], upgraded
+    w,h=canvas.evaluate('(canvas)=>[canvas.width,canvas.height]')
+    assert upgraded[-1]>=w-1 and w*h<=12*1024*1024+4096, (upgraded,w,h)
+    page.evaluate('releaseQualityRaster()');pause(page)
+    dialog.get_by_role('button',name='Reset preview to fit viewport').click();pause(page)
+    assert tool_calls()==upgraded and canvas.is_visible(), 'Reset must reuse the higher-resolution raster'
+    return {'fitSourceWidth':initial[-1],'zoomSourceWidth':upgraded[-1], 'zoomCanvas':[w,h],
+        'oneUpgrade':True,'visibleDuringUpgrade':True,'readyDuringUpgrade':True,'reuseOnReset':True}
 
 def run(page,url,dpr,out):
     reader.fresh(page,url);pause(page)
@@ -75,13 +107,18 @@ def run(page,url,dpr,out):
     page.get_by_role('button',name='Mark',exact=True).click();assert page.locator('.mark-toolbar').is_visible();assert stationary_pdf(page)
     page.get_by_role('button',name='Mark',exact=True).click();pause(page)
     page.get_by_role('button',name='Tools',exact=True).click();page.get_by_role('dialog',name='Page and batch tools').wait_for();assert stationary_pdf(page)
+    crop_result=crop_zoom(page)
     page.get_by_role('button',name='Close page tools',exact=True).click();pause(page)
     page.get_by_role('button',name='Print',exact=True).click();dialog=page.get_by_role('dialog',name='Print and preview');dialog.wait_for()
     dpi=dialog.get_by_role('combobox',name='Print resolution (DPI)',exact=True)
     assert dpi.locator('option').evaluate_all('(options)=>options.map(option=>option.value)')==['auto','150','300','600']
+    sides=dialog.get_by_role('combobox',name='Print sides',exact=True)
+    side_choices=['printer','simplex','longEdge','shortEdge']
+    assert sides.locator('option').evaluate_all('(options)=>options.map(option=>option.value)')==side_choices
     pause(page);print_previews=page.evaluate('stats.calls.filter(item=>item.command==="render_page").length')
     for value in ['150','300','600','auto']:dpi.select_option(value)
-    pause(page);assert page.evaluate('stats.calls.filter(item=>item.command==="render_page").length')==print_previews,'DPI choices must not repeatedly rasterize print previews'
+    for value in side_choices:sides.select_option(value)
+    pause(page);assert page.evaluate('stats.calls.filter(item=>item.command==="render_page").length')==print_previews,'DPI and print sides must reuse the preview'
     assert page.evaluate('stats.calls.filter(item=>item.command==="print_document").length')==0,'No physical jobs are submitted by this UI check'
     page.screenshot(path=str(out/f'quality-print-dpi-{dpr}.png'));page.get_by_role('button',name='Close print preview',exact=True).click();pause(page)
     mixed_result=None
@@ -92,7 +129,7 @@ def run(page,url,dpr,out):
         second=page.locator('.continuous-page[data-reader-page="2"]').bounding_box()['width'];assert abs(second-mixed_zoom)<.1 and mixed_zoom>mixed_fit*2
         page.locator('.zoom-label').click();pause(page);assert abs(page.locator('.continuous-page[data-reader-page="2"]').bounding_box()['width']-mixed_fit)<.1
         mixed_result={'smallPaperPt':600,'largePaperPt':2400,'fittedCss':mixed_fit,'zoomedCssBoth':second,'fitResetAcrossSizes':True}
-    return {'mixedPaper':mixed_result,'dpr':dpr,'fitCssWidth':fit_width,'fitRequestedPixels':fit_target,'densityHonored':True,'css100':css_100,'overscanWidth':overscan[0]['args']['targetWidth'],'foregroundBeforePrefetch':True,'css400':css_100*4,'zoomRequestedPixels':zoomed,'singleUpgradeForWheelBurst':True,'oldRasterVisibleDuringUpgrade':True,'idleRequestsStable':True,'zoomOutReusesHigherRaster':True,'panelPdfAncestorsStationary':True,'printDpiChoices':['auto',150,300,600],'dpiChangesReusePreview':True,'noPhysicalPrintJob':True}
+    return {'mixedPaper':mixed_result,'dpr':dpr,'fitCssWidth':fit_width,'fitRequestedPixels':fit_target,'densityHonored':True,'css100':css_100,'overscanWidth':overscan[0]['args']['targetWidth'],'foregroundBeforePrefetch':True,'css400':css_100*4,'zoomRequestedPixels':zoomed,'singleUpgradeForWheelBurst':True,'oldRasterVisibleDuringUpgrade':True,'idleRequestsStable':True,'zoomOutReusesHigherRaster':True,'panelPdfAncestorsStationary':True,'cropPreview':crop_result,'printDpiChoices':['auto',150,300,600],'printSideChoices':side_choices,'printOptionsReusePreview':True,'noPhysicalPrintJob':True}
 
 def main():
     out=ROOT/f'test-results/{VERSION}';out.mkdir(parents=True,exist_ok=True);(out/'reader-quality-harness.tsx').write_text(HARNESS,encoding='utf-8');(out/'reader-quality-harness.html').write_text(HTML,encoding='utf-8')

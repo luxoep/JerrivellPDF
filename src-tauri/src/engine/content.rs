@@ -980,9 +980,8 @@ impl<'a> PdfEngine<'a> {
             .filter_map(|object| object.text.as_deref())
             .collect::<Vec<_>>()
             .join("");
-        let mut output = self.single_content_stream(
-            self.prepare_document(std::slice::from_ref(&request.page))?,
-        )?;
+        let mut output = self
+            .single_content_stream(self.prepare_document(std::slice::from_ref(&request.page))?)?;
         let mut page = output.pages().get(0).map_err(pdf_error)?;
         let space = PageSpace::new(&page)?;
         let width = page.width().value;
@@ -1381,16 +1380,20 @@ impl<'a> PdfEngine<'a> {
         fingerprint: &str,
     ) -> Result<ImageAssetInfo, String> {
         if object_index as usize >= MAX_CONTENT_OBJECTS
-            || reference.content_edits.iter().any(|edit| {
-                edit.object_index == object_index && edit.deleted == Some(true)
-            })
+            || reference
+                .content_edits
+                .iter()
+                .any(|edit| edit.object_index == object_index && edit.deleted == Some(true))
         {
             return Err(invalid("请选择当前页面中可见的图片对象。"));
         }
         let mut output = self.copied_content_page(reference)?;
         let mut page = output.pages().get(0).map_err(pdf_error)?;
         {
-            let object = page.objects().get(object_index as usize).map_err(pdf_error)?;
+            let object = page
+                .objects()
+                .get(object_index as usize)
+                .map_err(pdf_error)?;
             if object.as_image_object().is_none() {
                 return Err(invalid("只有图片对象可使用像素橡皮擦。"));
             }
@@ -1402,7 +1405,9 @@ impl<'a> PdfEngine<'a> {
             // then reapplied when writing those pixels back. A bitmap's own alpha
             // mask is separate from this graphics state and remains supported.
             if object.has_transparency() {
-                return Err(invalid("此图片使用特殊混合、对象蒙版或透明度，暂不支持像素修改。"));
+                return Err(invalid(
+                    "此图片使用特殊混合、对象蒙版或透明度，暂不支持像素修改。",
+                ));
             }
         }
         self.apply_content_edits(
@@ -1411,7 +1416,9 @@ impl<'a> PdfEngine<'a> {
             reference,
             &mut ContentFontCache::default(),
         )?;
-        if let Some(asset_id) = reference.content_edits.iter()
+        if let Some(asset_id) = reference
+            .content_edits
+            .iter()
             .find(|edit| edit.object_index == object_index)
             .and_then(|edit| edit.replacement_asset_id.as_deref())
         {
@@ -1428,7 +1435,10 @@ impl<'a> PdfEngine<'a> {
         let image = object
             .as_image_object_mut()
             .ok_or_else(|| invalid("所选对象不是图片。"))?;
-        let (w, h) = (image.width().map_err(pdf_error)?, image.height().map_err(pdf_error)?);
+        let (w, h) = (
+            image.width().map_err(pdf_error)?,
+            image.height().map_err(pdf_error)?,
+        );
         assets::check_image_dimensions(w.max(0) as u32, h.max(0) as u32)?;
         image
             .reset_matrix(PdfMatrix::new(w as f32, 0.0, 0.0, h as f32, 0.0, 0.0))
@@ -1437,7 +1447,9 @@ impl<'a> PdfEngine<'a> {
             .get_processed_image_with_size(&output, w, h)
             .map_err(pdf_error)?;
         if (pixels.width(), pixels.height()) != (w as u32, h as u32) {
-            return Err(invalid("引擎无法取得原始尺寸的图片，已取消修改以保留清晰度。"));
+            return Err(invalid(
+                "引擎无法取得原始尺寸的图片，已取消修改以保留清晰度。",
+            ));
         }
         drop(object);
         drop(page);
@@ -1457,7 +1469,9 @@ impl<'a> PdfEngine<'a> {
         index: usize,
         limit: usize,
     ) -> Result<Option<SearchMatch>, String> {
-        self.with_search_page(reference, |page, text| search_page(page, text, query, index, limit))
+        self.with_search_page(reference, |page, text| {
+            search_page(page, text, query, index, limit)
+        })
     }
 
     fn with_search_page<T>(
@@ -1665,17 +1679,29 @@ impl<'a> PdfEngine<'a> {
                 if object.has_transparency() {
                     // Existing image replacements can carry an object's blend
                     // state. The pixel eraser refuses those objects at extraction.
-                    object.as_image_object_mut().unwrap().set_image(&image).map_err(pdf_error)?;
+                    object
+                        .as_image_object_mut()
+                        .unwrap()
+                        .set_image(&image)
+                        .map_err(pdf_error)?;
                     object.reset_matrix(matrix).map_err(pdf_error)?;
                 } else {
                     // A PDF image resource may be drawn in several places. A
                     // fresh image isolates this instance at the same paint index.
                     let active = object.is_active().map_err(pdf_error)?;
-                    let mut replacement = PdfPageImageObject::new(output, &image).map_err(pdf_error)?;
+                    let mut replacement =
+                        PdfPageImageObject::new(output, &image).map_err(pdf_error)?;
                     replacement.reset_matrix(matrix).map_err(pdf_error)?;
                     drop(object);
-                    drop(page.objects_mut().remove_object_at_index(index).map_err(pdf_error)?);
-                    object = page.objects_mut().insert_object_at_index(index, PdfPageObject::Image(replacement)).map_err(pdf_error)?;
+                    drop(
+                        page.objects_mut()
+                            .remove_object_at_index(index)
+                            .map_err(pdf_error)?,
+                    );
+                    object = page
+                        .objects_mut()
+                        .insert_object_at_index(index, PdfPageObject::Image(replacement))
+                        .map_err(pdf_error)?;
                     if !active {
                         object.set_inactive().map_err(pdf_error)?;
                     }

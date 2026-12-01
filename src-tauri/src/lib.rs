@@ -460,7 +460,9 @@ async fn load_editable_project(state: State<'_, Backend>, path: String) -> Resul
 }
 
 pub fn worker_entry(args: &[std::ffi::OsString]) -> Option<i32> {
-    if let Some(result) = compare::worker_entry(args) { return Some(result); }
+    if let Some(result) = compare::worker_entry(args) {
+        return Some(result);
+    }
     #[cfg(windows)]
     if let Some(result) = printing::worker_entry(args) {
         return Some(result);
@@ -499,8 +501,12 @@ pub fn run() {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 if app.get_webview_window("main").is_none() {
-                    if let Ok(window) = tauri::WebviewWindowBuilder::from_config(&app, &app.config().app.windows[0]).and_then(|builder| builder.build()) {
-                        #[cfg(windows)] window_style::match_app_titlebar(&window);
+                    if let Ok(window) =
+                        tauri::WebviewWindowBuilder::from_config(&app, &app.config().app.windows[0])
+                            .and_then(|builder| builder.build())
+                    {
+                        #[cfg(windows)]
+                        window_style::match_app_titlebar(&window);
                     }
                 }
                 if let Some(window) = app.get_webview_window("main") {
@@ -536,10 +542,16 @@ pub fn run() {
             )))));
             Ok(())
         })
-        .on_window_event(|window,event| {
+        .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
-                if window.label()=="compare" { window.state::<compare::Backend>().reset(); }
-                if window.label()=="main" { if let Ok(mut client)=window.state::<Backend>().0.lock() { client.reset(); } }
+                if window.label() == "compare" {
+                    window.state::<compare::Backend>().reset();
+                }
+                if window.label() == "main" {
+                    if let Ok(mut client) = window.state::<Backend>().0.lock() {
+                        client.reset();
+                    }
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -594,7 +606,9 @@ pub fn run() {
         .expect("无法启动 Jerrivell PDF 桌面应用");
     app.run(|app, event| {
         if let tauri::RunEvent::Exit = event {
-            if let Some(state)=app.try_state::<compare::Backend>() { state.reset(); }
+            if let Some(state) = app.try_state::<compare::Backend>() {
+                state.reset();
+            }
             if let Some(state) = app.try_state::<Backend>() {
                 if let Ok(mut client) = state.0.lock() {
                     client.reset();

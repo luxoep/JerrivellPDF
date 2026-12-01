@@ -28,7 +28,7 @@ props.shape='lasso';node=group();node.props.onPointerDown(pointer(20,20));node.p
 const before=changes.length;node=group();node.props.onPointerDown(pointer(20,20));node.props.onPointerMove(pointer(170,40));node.props.onPointerCancel(pointer(170,40));assert.equal(changes.length,before);
 props.disabled=true;node=group();node.props.onPointerDown(pointer(10,10));node.props.onPointerUp(pointer(100,200));assert.equal(changes.length,before);ui.cleanup();
 
-const timers=new Map();let timerId=0;const requests=[];const backend={isDesktop:()=>true,cancelledRequest:'REQUEST_CANCELLED',errorMessage:String,pageReference:page=>({documentId:page.documentId,pageIndex:page.pageIndex,rotation:page.rotation,decorations:page.decorations}),renderPage:page=>new Promise((resolve,reject)=>requests.push({page,resolve,reject})),backend:async(command,args)=>{assert.equal(command,'preview_image','Image layout preview must never register assets or generate PDF documents');return{width:800,height:400,dataUrl:`data:image/png;base64,${args.path}`};}};
+const timers=new Map();let timerId=0;const requests=[];const backend={isDesktop:()=>true,cancelledRequest:'REQUEST_CANCELLED',errorMessage:String,pageReference:page=>({documentId:page.documentId,pageIndex:page.pageIndex,rotation:page.rotation,decorations:page.decorations}),renderPage:(page,width,thumbnail,lease)=>new Promise((resolve,reject)=>requests.push({page,width,lease,resolve,reject})),backend:async(command,args)=>{assert.equal(command,'preview_image','Image layout preview must never register assets or generate PDF documents');return{width:800,height:400,dataUrl:`data:image/png;base64,${args.path}`};}};
 const view=load('../src/viewerGeometry.ts',()=>{});
 const raster=load('../src/previewRaster.ts',()=>{});
 const tool=load('../src/components/PageToolPreview.tsx',name=>{if(name==='../previewRaster')return raster;if(name==='./PreviewZoom')return{PreviewZoom:'PreviewZoom'};if(name==='react')return react;if(name==='react/jsx-runtime')return jsx;if(name==='../backend')return backend;if(name==='../viewerGeometry')return view;if(name==='../i18n')return i18n;if(name==='./MarkLayer')return{MarkLayer:'MarkLayer'};if(name==='lucide-react')return new Proxy({},{get:(_,key)=>String(key)});throw new Error(name);},{window:{setTimeout:callback=>{const id=++timerId;timers.set(id,callback);return id;},clearTimeout:id=>timers.delete(id)},Image:class{async decode(){}}});
@@ -38,6 +38,33 @@ const pages=Array.from({length:3},(_,n)=>({id:`p${n}`,documentId:'doc',pageIndex
 let current=pages[0];const hook=harness(()=>tool.useToolImage(current),{});let result=hook.render();assert.equal(result.image,null);runTimers();requests.shift().resolve({dataUrl:'first',width:1000,height:1415});await flush();result=hook.render();assert.equal(result.image.dataUrl,'first');
 current={...current,decorations:[{text:'new'}]};result=hook.render();assert.equal(result.image.dataUrl,'first','Parameter changes retain the old decoded preview');assert.equal(result.pending,true);runTimers();requests.shift().resolve({dataUrl:'second',width:1000,height:1415});await flush();result=hook.render();assert.equal(result.image.dataUrl,'second');
 current=pages[1];result=hook.render();assert.equal(result.image,null,'Source changes cannot display another page');current=pages[0];result=hook.render();assert.equal(result.image.dataUrl,'first','Previously decoded pages are available immediately when revisited');assert.equal(timers.size,0);hook.cleanup();
+let target = 1000;
+const upgrading = harness(() => tool.useToolImage(current, target), {});
+upgrading.render(); runTimers(); requests.shift().resolve({ dataUrl: 'base', width: 1000, height: 1415 }); await flush();
+target = 2048; upgrading.render();
+target = 2688; result = upgrading.render(); runTimers();
+assert.equal(result.image.dataUrl, 'base');
+assert.equal(result.ready, true, 'A sharper same-content raster does not block Apply');
+assert.deepEqual(requests.map(request => request.width), [2688], 'Only the latest zoom bucket enters native IPC');
+const sharp = requests.shift();
+sharp.resolve({ dataUrl: 'sharp', width: 2688, height: 3804 }); await flush();
+assert.equal(upgrading.render().image.dataUrl, 'sharp');
+target = 1000; assert.equal(upgrading.render().image.dataUrl, 'sharp'); runTimers();
+assert.equal(requests.length, 0, 'Zooming out reuses the largest decoded raster');
+target = 2800; upgrading.render(); runTimers();
+const obsolete = requests.shift(); current = pages[1];
+assert.equal(upgrading.render().image, null, 'A zoom upgrade must never leak across sources');
+assert.equal(obsolete.lease.cancelled, true);
+obsolete.resolve({ dataUrl: 'stale', width: 2800, height: 3960 }); await flush();
+assert.equal(upgrading.render().image, null);
+upgrading.cleanup(); current = pages[0];
+assert.equal(raster.previewRasterTargetWidth(330, 842 / 595, 1), 1000);
+assert.equal(raster.previewRasterTargetWidth(2628, 4 / 3, 1), 2816);
+for (const aspect of [1 / 3, .7, 1, 1.415, 3]) {
+  const width = raster.previewRasterTargetWidth(9000, aspect, 4), height = Math.round(width * aspect);
+  assert.ok(width <= 4096 && height <= 4096 && width * height <= 12 * 1024 * 1024, 'Sharpening stays within the canvas budget');
+}
+console.log('PASS: preview zoom upgrades are debounced, keep the displayed page usable, reuse sharper rasters and discard obsolete sources');
 const ready=[],previewProps={tab:'number',pages,targets:[pages[0]],insertAt:1,imagePaths:[],imagePaper:'a4',margin:20,parts:[],splitError:'',crop:{x:.1,y:.1,width:.8,height:.8},onCrop(){},working:false,onReady:value=>ready.push(value)};
 const preview=harness(tool.PageToolPreview,previewProps);tree=preview.render();runTimers();requests.shift().resolve({dataUrl:'numbered',width:1000,height:1415});await flush();tree=preview.render();assert.equal(walk(tree,node=>node.type===tool.PageToolRaster)[0].props.source.src,'numbered');assert.equal(walk(tree,node=>node.type==='img').length,0,'Page tools present one raster surface, without a CSS-scaled image behind it');
 previewProps.tab='split';previewProps.parts=[{name:'first.pdf',pages:[pages[0],pages[2]]},{name:'second.pdf',pages:[pages[1]]}];tree=preview.render();assert.ok(label(tree).includes('first.pdf'));walk(tree,node=>node.type==='button'&&label(node).includes('second.pdf'))[0].props.onClick();tree=preview.render();assert.ok(label(tree).includes('Source page 2'));runTimers();requests.shift().resolve({dataUrl:'split',width:1000,height:1415});await flush();preview.render();

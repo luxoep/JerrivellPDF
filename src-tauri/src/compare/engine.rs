@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use super::{
-    difference::{classify, paint_runs, Components, Run},
+    difference::{classification_threads, paint_runs, Components, Run, TilePixels},
     types::*,
 };
 use base64::Engine as _;
@@ -418,6 +418,7 @@ impl<'a> Engine<'a> {
         let mut components = Components::new();
         let mut pixels = 0_u64;
         let mut ignored = 0_u64;
+        let thread_limit = classification_threads();
         let exclusions: Vec<(u32, u32, u32, u32)> = o
             .ignored
             .iter()
@@ -439,50 +440,17 @@ impl<'a> Engine<'a> {
                 let ia = Self::render(&a, scale, [-f.x, -f.y], x, y, tw, th)?;
                 cancelled(token)?;
                 let ib = Self::render_b(&b, scale, f, x, y, tw, th)?;
-                for ly in 0..th {
-                    let row = &mut rows[ly as usize];
-                    let mut pending: Option<Run> = None;
-                    for lx in 0..tw {
-                        let (gx, gy) = (x + lx, y + ly);
-                        let excluded = exclusions
-                            .iter()
-                            .any(|&(l, t, r, b)| gx >= l && gx < r && gy >= t && gy < b);
-                        let kind = if excluded {
-                            ignored += 1;
-                            0
-                        } else {
-                            classify(
-                                &ia.get_pixel(lx, ly).0,
-                                &ib.get_pixel(lx, ly).0,
-                                o.threshold,
-                            )
-                        };
-                        if kind != 0 {
-                            pixels += 1;
-                            if let Some(ref mut r) = pending {
-                                if r.kind == kind {
-                                    r.end = gx + 1;
-                                    continue;
-                                }
-                            }
-                        }
-                        if let Some(r) = pending.take() {
-                            row.push(r)
-                        }
-                        if kind != 0 {
-                            pending = Some(Run {
-                                x: gx,
-                                end: gx + 1,
-                                y: gy,
-                                kind,
-                                node: 0,
-                            })
-                        }
-                    }
-                    if let Some(r) = pending {
-                        row.push(r)
-                    }
+                let counts = TilePixels {
+                    old: &ia,
+                    new: &ib,
+                    origin: [x, y],
+                    threshold: o.threshold,
+                    exclusions: &exclusions,
+                    token,
                 }
+                .append_runs(&mut rows, thread_limit)?;
+                pixels += counts.changed;
+                ignored += counts.ignored;
                 done += 1;
                 progress(done, total);
             }

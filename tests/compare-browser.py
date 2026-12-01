@@ -167,7 +167,10 @@ def text_and_batch_cancel(p,url):
 
 def button_layout(p,url):
  analyzed(p,url);p.get_by_alt_text('New drawing detail').wait_for();samples=[]
- groups=['.compare-header','.compare-source-card','.compare-options','.compare-view-tools','.compare-segment','.compare-tool-toggles','.compare-view-footer','.compare-export','.compare-detail-header','.compare-detail-dock>footer','.compare-list-controls','.compare-result-tabs','.compare-batch-ranges','.compare-batch-dialog>footer','.compare-alignment-proposal','.compare-app .modal-actions']
+ p.evaluate("stats.save='C:/Comparison review with a very long local project reference name for drawings 000100 and 000200.jvcmp'")
+ p.get_by_role('button',name='Save comparison project',exact=True).click();p.locator('.compare-project-name').wait_for()
+ p.get_by_label('Review note',exact=True).fill('Retain space for the drawing while editing notes')
+ groups=['.compare-header','.compare-project-tools','.compare-header-meta','.compare-source-card','.compare-options','.compare-option-fields','.compare-option-actions','.compare-view-tools','.compare-view-caution','.compare-segment','.compare-tool-toggles','.compare-view-footer','.compare-export','.compare-detail-header','.compare-detail-dock>footer','.compare-list-controls','.compare-result-tabs','.compare-batch-ranges','.compare-batch-dialog>footer','.compare-alignment-proposal','.compare-app .modal-actions']
  def check():
   data=p.evaluate('''selectors=>{const failures=[];let buttons=0,groups=0;for(const selector of selectors)for(const group of document.querySelectorAll(selector)){const g=group.getBoundingClientRect();if(!g.width||!g.height)continue;groups++;const children=[...group.children].filter(n=>{const b=n.getBoundingClientRect();return b.width&&b.height});for(let i=0;i<children.length;i++){const a=children[i],r=a.getBoundingClientRect();if(r.left<g.left-1||r.right>g.right+1)failures.push(selector+': child outside container');for(const b of children.slice(i+1)){const s=b.getBoundingClientRect();if(Math.min(r.right,s.right)-Math.max(r.left,s.left)>1&&Math.min(r.bottom,s.bottom)-Math.max(r.top,s.top)>1)failures.push(selector+': overlapping controls')}}for(const b of group.querySelectorAll('button')){buttons++;if(b.scrollWidth>b.clientWidth+2||b.scrollHeight>b.clientHeight+2)failures.push(selector+': clipped '+(b.ariaLabel||b.textContent))}}return{groups,buttons,failures}}''',groups)
   assert not data['failures'],data
@@ -176,9 +179,11 @@ def button_layout(p,url):
   p.set_viewport_size({'width':width,'height':height})
   for language in ['en-US','zh-CN']:
    p.get_by_role('combobox').first.select_option(language);p.wait_for_timeout(350);data=check()
+   viewport=p.locator('.compare-viewport').first.bounding_box()
+   assert viewport['y']<=220 and viewport['height']>=height-555,viewport
    buttons=p.locator('.compare-export>.button').all();a,b=[v.bounding_box()for v in buttons];assert b['y']-(a['y']+a['height'])>=7.5,(a,b)
    assert abs(a['width']-b['width'])<1 and a['width']>220
-   samples.append({'viewport':[width,height],'language':language,'exportGap':round(b['y']-a['y']-a['height'],2),**data})
+   samples.append({'viewport':[width,height],'language':language,'drawingTop':viewport['y'],'drawingHeight':viewport['height'],'exportGap':round(b['y']-a['y']-a['height'],2),**data})
  p.get_by_role('combobox').first.select_option('en-US');p.get_by_role('button',name='Expand details',exact=True).click();check();p.keyboard.press('Escape')
  p.get_by_role('button',name='Multi-page',exact=True).click();check();p.get_by_role('button',name='Generate pairs',exact=True).click();check();p.get_by_role('button',name='Close page pairing',exact=True).click()
  p.get_by_role('button',name='Auto translation',exact=True).click();p.get_by_role('button',name='Apply translation',exact=True).wait_for();check()

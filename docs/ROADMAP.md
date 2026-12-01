@@ -3,9 +3,11 @@
 
 [简体中文](ROADMAP.zh-CN.md) · [Project home](../README.md)
 
-The next optimization priority is faster, sharper PDF reading and drawing comparison on Windows. Use 0.15.1 as the baseline. Editable projects, split-view editing, search highlights and drawing review are available today. [Current release](RELEASES.md) · [0.15.1 validation](VALIDATION.md)
+The next optimization priority is faster, sharper PDF reading and drawing comparison on Windows. Use 0.15.1 as the baseline. Editable projects, split-view editing, search highlights and drawing review are available today. [Current release](RELEASES.md) · [0.16.0 validation](VALIDATION.md)
 
 ## Next optimization · CPU and GPU acceleration
+
+Version 0.16.0 shipped higher-resolution crop previews and CPU-parallel drawing tiles. Profiling, further multi-document improvements and optional GPU evaluation remain planned.
 
 ### 1. Measure the pipeline and improve reading
 

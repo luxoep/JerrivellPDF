@@ -50,6 +50,10 @@ for (const [value, code] of [['', 'EMPTY'], ['0', 'BOUNDS'], ['7', 'BOUNDS'], ['
   assert.throws(() => choose('range', value), reason => reason.code === code);
 }
 assert.deepEqual(pages.map(page => page.pageIndex), [12, 0, 12, 7, 0, 2], 'Filtering/reversal must not mutate pages');
+assert.equal(printing.printOutputSides(3, 2, 'printer'), 6, 'Driver default is resolved and bounded natively');
+assert.equal(printing.printOutputSides(3, 2, 'simplex'), 6);
+assert.equal(printing.printOutputSides(3, 2, 'longEdge'), 8, 'Odd duplex copies need blank backs');
+assert.equal(printing.printOutputSides(4, 2, 'shortEdge'), 8);
 for (const [input, expected] of [['1', 1], ['99', 99], ['09', 9], ['0', null], ['100', null], ['', null], ['-1', null], ['1.5', null], ['1e2', null], [' 1', null], ['NaN', null], ['Infinity', null]]) {
   assert.equal(printing.validPrintCopies(input), expected, input);
 }
@@ -145,6 +149,10 @@ assert.equal(walk(host.tree, node => node.type === 'img')[0].props.src, 'current
 
 // Explicit paper/color are independent settings and change the preview without a native render.
 const renderCount = renders.length;
+const duplexSetting = walk(host.tree, node => node.type === 'select' && node.props['aria-label'] === 'Print sides')[0];
+assert.equal(duplexSetting.props.value, 'printer', 'Existing print behavior follows the selected driver');
+assert.deepEqual(plain(duplexSetting.props.children.map(option => option.props.value)), ['printer', 'simplex', 'longEdge', 'shortEdge']);
+duplexSetting.props.onChange({ target: { value: 'longEdge' } }); host.render();
 const dpiSetting = walk(host.tree, node => node.type === 'select' && node.props['aria-label'] === 'Print resolution (DPI)')[0];
 assert.equal(dpiSetting.props.value, 'auto', 'Existing jobs default to automatic sampling');
 dpiSetting.props.onChange({target:{value:'600'}});host.render();
@@ -167,6 +175,7 @@ assert.deepEqual(plain(calls.at(-1).args.pages), [{ documentId: 'first-pdf', pag
 assert.equal(calls.at(-1).args.options.copies, 1);
 assert.equal(calls.at(-1).args.options.paperSize, 'a3');assert.equal(calls.at(-1).args.options.color, 'grayscale');
 assert.equal(calls.at(-1).args.options.dpi,600,'An explicit DPI reaches the native job, not just the preview');
+assert.equal(calls.at(-1).args.options.duplex, 'longEdge', 'Binding choice reaches Windows through IPC');
 assert.equal(calls.at(-1).args.jobName, 'Unicode 中文.pdf');
 let escapePrevented = 0, escapeStopped = 0;
 walk(host.tree, node => node.props?.role === 'dialog')[0].props.onKeyDown({ key: 'Escape', preventDefault: () => escapePrevented++, stopPropagation: () => escapeStopped++ });
@@ -192,6 +201,23 @@ button(host, 'Choose printer and print').props.onClick(); await settle(); host.r
 assert.equal(host.closed, 1);
 assert.equal(host.notices.at(-1)[1], 'success');
 assert.ok(host.notices.at(-1)[0].includes('Windows print queue'));
+host.unmount();
+
+// All four sides settings are independent from the preview and are forwarded.
+host = mount();
+for (const mode of ['simplex', 'shortEdge', 'printer']) {
+  const setting = walk(host.tree, node => node.type === 'select' && node.props['aria-label'] === 'Print sides')[0];
+  setting.props.onChange({ target: { value: mode } }); host.render();
+  printReply = async () => ({ status: 'cancelled', pageCount: 6, copies: 1 });
+  button(host, 'Choose printer and print').props.onClick(); await settle(); host.render();
+  assert.equal(calls.at(-1).args.options.duplex, mode);
+}
+host.props.pages = Array.from({ length: 101 }, (_, index) => ({ ...pages[0], id: `duplex-cap-${index}` }));
+host.render();
+walk(host.tree, node => node.type === 'input' && node.props.type === 'number')[0].props.onChange({ target: { value: '99' } }); host.render();
+assert.equal(button(host, 'Choose printer and print').props.disabled, false, '9999 simplex sides are permitted');
+walk(host.tree, node => node.type === 'select' && node.props['aria-label'] === 'Print sides')[0].props.onChange({ target: { value: 'shortEdge' } }); host.render();
+assert.equal(button(host, 'Choose printer and print').props.disabled, true, 'Explicit duplex blank backs count toward output limit');
 host.unmount();
 
 // Empty custom input, invalid copies and an empty odd/even intersection disable

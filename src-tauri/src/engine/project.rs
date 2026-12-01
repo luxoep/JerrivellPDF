@@ -296,7 +296,13 @@ pub(super) fn page_reference(value: &Value) -> Result<PageRef, String> {
             }
         }
         let mut native = object(item)?.clone();
-        for field in ["locked", "textSource", "markSource", "leaderFor", "featureSource"] {
+        for field in [
+            "locked",
+            "textSource",
+            "markSource",
+            "leaderFor",
+            "featureSource",
+        ] {
             native.remove(field);
         }
         clean.push(Value::Object(native));
@@ -353,7 +359,10 @@ fn asset_ids(refs: &[PageRef], pages: &[Value]) -> BTreeSet<String> {
 }
 
 fn feature_sources(pages: &[Value]) -> impl Iterator<Item = &str> {
-    pages.iter().filter_map(|page| page["overlays"].as_array()).flatten()
+    pages
+        .iter()
+        .filter_map(|page| page["overlays"].as_array())
+        .flatten()
         .filter_map(|overlay| overlay["featureSource"]["assetId"].as_str())
 }
 
@@ -483,7 +492,8 @@ fn validate_plan(engine: &PdfEngine<'_>, pages: &[Value], refs: &[PageRef]) -> R
                 }
             }
         }
-        if feature_sources(std::slice::from_ref(metadata)).any(|id| !engine.assets.contains_key(id)) {
+        if feature_sources(std::slice::from_ref(metadata)).any(|id| !engine.assets.contains_key(id))
+        {
             return Err(invalid("可编辑片段的原始图像缺失。"));
         }
         let mut decoration_ids = HashSet::new();
@@ -638,7 +648,9 @@ impl<'a> PdfEngine<'a> {
             asset_bytes += image.png.len();
             decoded_bytes += image.decoded_size();
             if decoded_bytes > MAX_ASSET_DECODED_BYTES {
-                return Err(invalid("项目图片解码量超过 128 MiB，请减少图片或拆分项目。现有项目文件保持原样。"));
+                return Err(invalid(
+                    "项目图片解码量超过 128 MiB，请减少图片或拆分项目。现有项目文件保持原样。",
+                ));
             }
             if assets.len() >= 64 || asset_bytes > MAX_ASSET_BYTES {
                 return Err(invalid("项目图片资源超过 64 个或 16 MiB。"));
@@ -655,7 +667,11 @@ impl<'a> PdfEngine<'a> {
                 page["sourceName"] = json!(name.rsplit(['/', '\\']).next().unwrap_or("source.pdf"));
             }
         }
-        let version = if feature_sources(&pages).next().is_some() { 3 } else { 2 };
+        let version = if feature_sources(&pages).next().is_some() {
+            3
+        } else {
+            2
+        };
         let file = ProjectFile {
             format: "jerrivell-project".into(),
             version,

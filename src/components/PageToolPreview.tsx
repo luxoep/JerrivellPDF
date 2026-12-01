@@ -8,7 +8,7 @@ import { visiblePageSize } from '../viewerGeometry';
 import { useI18n } from '../i18n';
 import { MarkLayer } from './MarkLayer';
 import { PreviewZoom } from './PreviewZoom';
-import { createPreviewRasterPainter } from '../previewRaster';
+import { createPreviewRasterPainter, previewRasterTargetWidth } from '../previewRaster';
 
 type ImagePreview = ImageFilePreview;
 type Crop = { x: number; y: number; width: number; height: number };
@@ -20,23 +20,33 @@ export interface ToolPreviewProps {
 }
 
 /** Keep decoded content through parameter changes, isolate different sources. */
-export function useToolImage(page: WorkspacePage | undefined) {
+export function useToolImage(page: WorkspacePage | undefined, targetWidth = 1000) {
   const key = page ? JSON.stringify(pageReference(page)) : '';
   const identity = page ? JSON.stringify([page.documentId, page.pageIndex, page.rotation]) : '';
   const [result, setResult] = useState<{ identity: string; key: string; image: RenderedPage; source: HTMLImageElement } | null>(null);
   const [pending, setPending] = useState(false), [error, setError] = useState('');
-  const decodedCache = useRef(new Map<string, { image: RenderedPage; source: HTMLImageElement }>());
+  const decodedCache = useRef(new Map<string, { width: number; image: RenderedPage; source: HTMLImageElement }>());
+  const cached = decodedCache.current.get(key);
+  const sufficient = cached !== undefined && cached.width >= targetWidth;
   useEffect(() => {
     if (!page || !isDesktop()) return;
-    if (decodedCache.current.has(key)) { setPending(false); setError(''); return; }
+    if (sufficient) {
+      decodedCache.current.delete(key);
+      decodedCache.current.set(key, cached);
+      setPending(false); setError(''); return;
+    }
     let disposed = false; const lease = { cancelled: false }; setPending(true); setError('');
     const timer = window.setTimeout(() => {
-      void renderPage(page, 1000, false, lease).then(async image => {
+      void renderPage(page, targetWidth, false, lease).then(async image => {
+        if (disposed) return;
         const decoded = new Image(); decoded.src = image.dataUrl; await decoded.decode();
         if (!disposed) {
-          decodedCache.current.set(key,{ image, source: decoded });
+          decodedCache.current.delete(key);
+          decodedCache.current.set(key, { width: targetWidth, image, source: decoded });
           let bytes = [...decodedCache.current.values()].reduce((sum, value) => sum + value.image.width * value.image.height * 4 + value.image.dataUrl.length * 2, 0);
-          while (decodedCache.current.size > 8 || bytes > 24 * 1024 * 1024) {
+          // The visible decoded raster is already held by result. Evict older
+          // images first, so zooming back down can reuse the current raster.
+          while (decodedCache.current.size > 1 && (decodedCache.current.size > 8 || bytes > 24 * 1024 * 1024)) {
             const oldest = decodedCache.current.keys().next().value!, value = decodedCache.current.get(oldest)!;
             decodedCache.current.delete(oldest); bytes -= value.image.width * value.image.height * 4 + value.image.dataUrl.length * 2;
           }
@@ -44,12 +54,12 @@ export function useToolImage(page: WorkspacePage | undefined) {
         }
       }).catch(reason => { if (!disposed && errorMessage(reason) !== cancelledRequest) setError(errorMessage(reason)); })
         .finally(() => { if (!disposed) setPending(false); });
-    }, result?.identity === identity ? 120 : 0);
+    }, cached || result?.identity === identity ? 120 : 0);
     return () => { disposed = true; lease.cancelled = true; window.clearTimeout(timer); };
-  }, [key]);
-  const cached=decodedCache.current.get(key);
+  }, [key, targetWidth]);
   const current = cached ?? (result?.identity === identity ? result : null);
-  return { image: current?.image ?? null, source: current?.source ?? null, pending: !cached && (pending || result?.key !== key), error };
+  return { image: current?.image ?? null, source: current?.source ?? null, ready: Boolean(cached),
+    pending: !sufficient && !error && (pending || !cached), error };
 }
 
 export function PageToolRaster({ source, label }: { source: HTMLImageElement; label: string }) {
@@ -86,12 +96,22 @@ export function PageToolPreview(props: ToolPreviewProps) {
   const total = props.tab === 'images' ? props.imagePaths.length : list.length;
   const index = Math.min(cursor, Math.max(0, total - 1));
   const page = props.tab === 'images' ? undefined : list[index];
-  const rendered = useToolImage(page), asset = images[props.imagePaths[index]];
-  useEffect(()=>{props.onReady?.(props.tab==='images' ? !props.imagePaths.length || Boolean(asset) && !imageError : !page || !rendered.pending && !rendered.error);},[props.tab,page?.id,rendered.pending,rendered.error,asset,imageError]);
+  const zoomKey = `${props.tab}:${page?.id ?? props.imagePaths[index]}`;
+  const [resolution, setResolution] = useState<{ key: string; width: number }>();
+  const asset = images[props.imagePaths[index]];
   let dimensions = page ? visiblePageSize(page) : { width: 595.28, height: 841.89 };
   if (props.tab === 'images') dimensions = props.imagePaper === 'original' && asset
     ? { width: asset.width * .75 + props.margin * 2, height: asset.height * .75 + props.margin * 2 }
     : asset && asset.width > asset.height ? { width: 841.89, height: 595.28 } : { width: 595.28, height: 841.89 };
+  const aspect = dimensions.height / dimensions.width;
+  const rendered = useToolImage(page, resolution?.key === zoomKey ? resolution.width : previewRasterTargetWidth(0, aspect, 1));
+  useEffect(() => {
+    props.onReady?.(props.tab === 'images' ? !props.imagePaths.length || Boolean(asset) && !imageError : !page || rendered.ready);
+  }, [props.tab, page?.id, rendered.ready, asset, imageError]);
+  const onPaperWidth = (width: number, ratio: number) => {
+    const target = previewRasterTargetWidth(width, aspect, ratio);
+    setResolution(previous => previous?.key === zoomKey && previous.width === target ? previous : { key: zoomKey, width: target });
+  };
   const insertCount = props.imagePaths.length;
   const inserting = props.tab === 'images';
   const imageScale = asset ? Math.max(0, Math.min((dimensions.width - props.margin * 2) / asset.width, (dimensions.height - props.margin * 2) / asset.height)) : 0;
@@ -101,7 +121,7 @@ export function PageToolPreview(props: ToolPreviewProps) {
     {props.tab === 'split' && <div className="tool-split-groups">{props.parts.map((value, n) => <button key={value.name} className={n === partIndex ? 'active' : ''} onClick={() => { setPartIndex(n); setCursor(0); }}><b>{n + 1}. {value.name}</b><span>{value.pages.length} {t('页', 'pages')} · {value.pages.slice(0, 12).map(p => props.pages.findIndex(candidate => candidate.id === p.id) + 1).join(', ')}{value.pages.length > 12 ? '…' : ''}</span></button>)}</div>}
     {props.splitError && props.tab === 'split' && <p className="dt-error" role="alert">{props.splitError}</p>}
     <div className="tool-preview-stage">
-      {(props.tab === 'images' && asset || page) && <PreviewZoom width={dimensions.width} height={dimensions.height} resetKey={`${props.tab}:${page?.id ?? props.imagePaths[index]}`} label={t('页面工具可缩放预览', 'Zoomable page tool preview')} disabled={props.working}><div className="dt-tool-page" style={{ width:'100%', height:'100%' }}>
+      {(props.tab === 'images' && asset || page) && <PreviewZoom width={dimensions.width} height={dimensions.height} resetKey={zoomKey} label={t('页面工具可缩放预览', 'Zoomable page tool preview')} disabled={props.working} onPaperWidth={page ? onPaperWidth : undefined}><div className="dt-tool-page" style={{ width:'100%', height:'100%' }}>
         {props.tab === 'images' && asset ? <svg width="100%" height="100%" viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}><rect width={dimensions.width} height={dimensions.height} fill="white"/><rect x={props.margin} y={props.margin} width={Math.max(0, dimensions.width - 2 * props.margin)} height={Math.max(0, dimensions.height - 2 * props.margin)} fill="none" stroke="#c8bddc" strokeWidth={1} strokeDasharray="4 4"/><image href={asset.dataUrl} x={(dimensions.width - asset.width * imageScale) / 2} y={(dimensions.height - asset.height * imageScale) / 2} width={asset.width * imageScale} height={asset.height * imageScale}/></svg> : rendered.source ? <PageToolRaster source={rendered.source} label={t('页面工具预览', 'Page tool preview')}/> : <div className="dt-empty"><LoaderCircle className="spin"/><p>{rendered.error || t('正在载入页面', 'Loading page')}</p></div>}
         {props.tab === 'crop' && rendered.image && <><div className="dt-crop-outline" style={{ left: `${props.crop.x * 100}%`, top: `${props.crop.y * 100}%`, width: `${props.crop.width * 100}%`, height: `${props.crop.height * 100}%` }}/><MarkLayer settings={{ tool: 'rectangle', color: '#7561cb', opacity: .7, lineWidth: 2 }} pageWidth={dimensions.width} pageHeight={dimensions.height} disabled={props.working} onBegin={() => {}} onComplete={mark => props.onCrop(mark.bounds)}/></>}
       </div></PreviewZoom>}

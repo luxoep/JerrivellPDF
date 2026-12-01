@@ -79,10 +79,21 @@ pub enum GeneratePages {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum FeatureRequest {
-    Extract { page: PageRef, region: Vec<ImagePoint> },
-    Tint { asset_id: String, color: String },
+    Extract {
+        page: PageRef,
+        region: Vec<ImagePoint>,
+    },
+    Tint {
+        asset_id: String,
+        color: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

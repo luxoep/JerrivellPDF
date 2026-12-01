@@ -1,20 +1,18 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
-# Jerrivell PDF 0.15.1 release validation
+# Jerrivell PDF 0.16.0 release validation
 
 [简体中文](VALIDATION.zh-CN.md)
 
-This record covers the Windows x64 [v0.15.1 release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.15.1). It applies to the published tag and installer. The documentation on `main` may change after a release.
-
-The local Windows release checks passed **33 front-end check groups, 89 Rust tests and 10 native integration groups**. The checks also covered Windows dependency licensing, the production build, NSIS packaging and artifact hashes. Reproduce the checks with the [build guide](BUILDING.md).
-
-## What was checked
+The Windows x64 build passed 33 front-end check groups, 93 Rust tests, 10 native integration groups and the dependency license gate. The release installer was installed and tested on the same Windows PC. [Build guide](BUILDING.md)
 
 | Area | Checks |
 | --- | --- |
-| Cutout export | Cut, recolor and move a feature. Preview the complete PDF, export it and reopen all three pages. Verify that the PNG export matches the preview. |
-| Original-content line styles | Check solid and dash-dot strokes in a synthetic drawing with multiple content streams during drag previews, after editing text and after reopening the saved PDF. Check strokes outside the selected area after exporting a cutout. |
-| Artwork compatibility | Verify that editing nearby text preserves shading and inline images in separate content streams after saving and reopening. |
-| Editable projects | Reopen a `.jvp` and edit and save the stored feature again. Confirm the source PDF's bytes remain the same. |
-| Public release files | Source archive, installer, guides, third-party source supplement and SHA-256. |
+| Crop preview | Observed a sharp replacement frame at 800% in the installed app. The previous frame stayed visible during rendering. Forty-eight layout cases had no idle redraw loop. |
+| Comparison layout | Checked both languages across three window sizes, with 18 browser cases. The installed app located a known small change and opened its detail view. |
+| CPU comparison | Ran each DPI three times per version on a Ryzen 5 3500X with one synthetic A1 pair. Median job time at 150, 300 and 600 DPI changed from 277 to 212 ms, 1053 to 786 ms and 4.20 to 3.17 s. Both versions returned matching masks, coordinates and counts. |
+| Printing | Checked print-side selection in the installed app, cancelled the native print dialog and verified rejection by drivers without automatic duplex support. Verified A4 raster output at 150, 300 and 600 DPI. Physical duplex output remains unverified. |
+| Existing workflows | The native regression covers page operations, editing, export, project round trips, fragment workflows and drawing comparison. |
 
-The public source archive includes the synthetic test fixtures and the code that generates the line-style samples. See the release page for the [installer, source, guide, third-party source supplement and checksums](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.15.1).
+The benchmark measures a complete native comparison job with one vector drawing pair. Actual latency varies with the drawing and computer. GPU compute remains in the roadmap.
+
+[Release notes](RELEASE_NOTES.md) · [Installer, corresponding source and checksums](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.0)

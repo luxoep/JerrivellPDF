@@ -348,10 +348,9 @@ impl<'a> PdfEngine<'a> {
         if query.chars().count() > 256 {
             return Err("搜索词最多 256 个字符。".into());
         }
-        let source = self
-            .sources
-            .get(document_id)
-            .ok_or_else(|| "DOCUMENT_CLOSED: 来源文档已关闭，请切换到仍打开的选项卡。".to_string())?;
+        let source = self.sources.get(document_id).ok_or_else(|| {
+            "DOCUMENT_CLOSED: 来源文档已关闭，请切换到仍打开的选项卡。".to_string()
+        })?;
         let query = query.to_lowercase();
         let mut matches = Vec::new();
         let mut remaining = MAX_SEARCH_RECTS;
@@ -804,7 +803,8 @@ impl<'a> PdfEngine<'a> {
                     .map(|v| json!(v))
             }
             "edit_feature" => {
-                let p: FeatureRequest = parse(request.args.get("request").ok_or("缺少片段请求。")?)?;
+                let p: FeatureRequest =
+                    parse(request.args.get("request").ok_or("缺少片段请求。")?)?;
                 self.edit_feature(&p).map(|v| json!(v))
             }
             "preview_image_edit" => {
@@ -896,6 +896,10 @@ impl Write for LimitedWriter {
 #[cfg(test)]
 pub(crate) mod tests;
 /// Shared permission probe for independent local modules. No main session access.
-pub(crate) fn source_copy_allowed(pdfium:&Pdfium,bytes:&[u8],password:Option<&str>)->Option<bool>{
-    selection::source_copy_permission(pdfium,bytes,password)
+pub(crate) fn source_copy_allowed(
+    pdfium: &Pdfium,
+    bytes: &[u8],
+    password: Option<&str>,
+) -> Option<bool> {
+    selection::source_copy_permission(pdfium, bytes, password)
 }

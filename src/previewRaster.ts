@@ -1,13 +1,25 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-/** Paint one decoded page at its displayed device resolution. The PDF worker
- * remains untouched when the user zooms; only this local bitmap is resampled. */
+const MAX_SIDE = 4096;
+const MAX_PIXELS = 12 * 1024 * 1024;
+const displayDensity = (ratio: number) => Number.isFinite(ratio) && ratio > 0 ? Math.min(ratio, 4) : 1;
+
+/** Quantize source requests independently of CSS size and scrollbar geometry. */
+export function previewRasterTargetWidth(cssWidth: number, aspect: number, pixelRatio: number) {
+  let limit = Math.max(1, Math.floor(Math.min(MAX_SIDE, MAX_SIDE / aspect, Math.sqrt(MAX_PIXELS / aspect))));
+  while (limit > 1 && limit * Math.round(limit * aspect) > MAX_PIXELS) limit--;
+  const displayWidth = cssWidth * displayDensity(pixelRatio);
+  return Math.min(limit, displayWidth <= 1000 ? 1000 : Math.ceil(displayWidth / 256) * 256);
+}
+
+/** Paint the decoded source to the device resolution of the single preview canvas. */
 function rasterDimensions(canvas: HTMLCanvasElement, pixelRatio: number) {
   const bounds = canvas.getBoundingClientRect();
   if (bounds.width <= 0 || bounds.height <= 0) return null;
-  const ratio = Number.isFinite(pixelRatio) && pixelRatio > 0 ? Math.min(pixelRatio, 4) : 1;
+  const ratio = displayDensity(pixelRatio);
   // Keep extreme zoom memory bounded. CSS still presents the entire page and
   // selection coordinates continue to use its unchanged displayed bounds.
-  const limit = Math.min(1, 4096 / Math.max(bounds.width * ratio, bounds.height * ratio));
+  const limit = Math.min(1, MAX_SIDE / Math.max(bounds.width, bounds.height) / ratio,
+    Math.sqrt(MAX_PIXELS / (bounds.width * bounds.height)) / ratio);
   const width = Math.max(1, Math.round(bounds.width * ratio * limit));
   const height = Math.max(1, Math.round(bounds.height * ratio * limit));
   return { width, height };

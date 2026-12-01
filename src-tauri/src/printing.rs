@@ -86,6 +86,27 @@ pub enum PrintColor {
     Grayscale,
 }
 
+#[derive(Debug, Copy, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PrintDuplex {
+    #[default]
+    Printer,
+    Simplex,
+    LongEdge,
+    ShortEdge,
+}
+
+impl PrintDuplex {
+    fn windows_id(self) -> Option<i16> {
+        match self {
+            Self::Printer => None,
+            Self::Simplex => Some(1),   // DMDUP_SIMPLEX
+            Self::LongEdge => Some(2),  // DMDUP_VERTICAL
+            Self::ShortEdge => Some(3), // DMDUP_HORIZONTAL
+        }
+    }
+}
+
 /// The same buffer is inspected by the no-spool raster verifier and sent to GDI.
 fn apply_print_color(pixels: &mut [u8], color: PrintColor) {
     if color == PrintColor::Grayscale {
@@ -109,6 +130,8 @@ pub struct PrintOptions {
     pub paper_size: PrintPaper,
     #[serde(default)]
     pub color: PrintColor,
+    #[serde(default)]
+    pub duplex: PrintDuplex,
     /// Raster sampling DPI, not a request to change printer-driver device DPI.
     #[serde(default)]
     pub dpi: Option<u16>,
@@ -158,6 +181,13 @@ struct PrintWorkerJob {
     /// CLI-only raster verification; never opens a printer or submits a job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     test_raster_directory: Option<PathBuf>,
+    /// CLI-only, hard-coded virtual driver validation. Never calls StartDoc.
+    #[cfg(test)]
+    #[serde(default)]
+    test_driver_settings: bool,
+    #[cfg(test)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    test_driver_printer: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -193,6 +223,10 @@ pub fn print_document(
         job_name: clean_job_name(&job_name),
         test_output_path: None,
         test_raster_directory: None,
+        #[cfg(test)]
+        test_driver_settings: false,
+        #[cfg(test)]
+        test_driver_printer: None,
     };
     let result = launch_print_worker(library_path, &job);
     // directory lives through child completion, including native save dialogs.
@@ -479,6 +513,42 @@ fn validate_paper_metrics(
     Ok(())
 }
 
+/// Each pair is one physical sheet in duplex mode. Explicit blank backs stop
+/// odd-length copies joining each other; uncollated copies repeat whole sheets,
+/// never individual fronts and backs. This is planned before StartDoc.
+fn print_side_plan(
+    count: usize,
+    copies: u16,
+    collate: bool,
+    duplex: bool,
+) -> Result<Vec<Option<usize>>, String> {
+    let sides_per_copy = count + usize::from(duplex && count % 2 == 1);
+    if count == 0
+        || copies == 0
+        || sides_per_copy.saturating_mul(copies as usize) > MAX_PRINTED_SHEETS
+    {
+        return Err("PRINT_ERROR: 单次打印最多输出 10000 面（包含双面打印的空白背面）。".into());
+    }
+    let mut plan = Vec::with_capacity(sides_per_copy * copies as usize);
+    if collate {
+        for _ in 0..copies {
+            plan.extend((0..sides_per_copy).map(|index| (index < count).then_some(index)));
+        }
+    } else if duplex {
+        for front in (0..count).step_by(2) {
+            for _ in 0..copies {
+                plan.push(Some(front));
+                plan.push((front + 1 < count).then_some(front + 1));
+            }
+        }
+    } else {
+        for index in 0..count {
+            plan.extend(std::iter::repeat_n(Some(index), copies as usize));
+        }
+    }
+    Ok(plan)
+}
+
 #[cfg(not(windows))]
 mod native {
     use super::*;
@@ -508,6 +578,7 @@ mod native {
     const DM_PAPERLENGTH: u32 = 4;
     const DM_PAPERWIDTH: u32 = 8;
     const DM_COLOR: u32 = 0x800;
+    const DM_DUPLEX: u32 = 0x1000;
     const DM_FORMNAME: u32 = 0x10000;
     const DM_COPIES: u32 = 0x100;
     const DM_COLLATE: u32 = 0x8000;
@@ -568,6 +639,15 @@ mod native {
         output: *const u16,
         data_type: *const u16,
         flags: u32,
+    }
+
+    #[repr(C)]
+    struct PrinterInfo5 {
+        printer_name: *mut u16,
+        port_name: *mut u16,
+        attributes: u32,
+        device_timeout: u32,
+        retry_timeout: u32,
     }
 
     #[repr(C)]
@@ -641,8 +721,22 @@ mod native {
     }
     #[link(name = "winspool")]
     unsafe extern "system" {
+        fn DeviceCapabilitiesW(
+            device: *const u16,
+            port: *const u16,
+            capability: u16,
+            output: *mut u16,
+            mode: *const DevMode,
+        ) -> i32;
         fn OpenPrinterW(name: *mut u16, printer: *mut Handle, defaults: *const c_void) -> i32;
         fn ClosePrinter(printer: Handle) -> i32;
+        fn GetPrinterW(
+            printer: Handle,
+            level: u32,
+            buffer: *mut u8,
+            size: u32,
+            needed: *mut u32,
+        ) -> i32;
         fn DocumentPropertiesW(
             owner: Handle,
             printer: Handle,
@@ -670,6 +764,8 @@ mod native {
         copies: u16,
         collate: bool,
         started: bool,
+        printer_name: Vec<u16>,
+        port_name: Vec<u16>,
     }
 
     impl Drop for PrinterDevice {
@@ -747,12 +843,201 @@ mod native {
                 2
             };
         }
+        if let Some(duplex) = options.duplex.windows_id() {
+            mode.fields |= DM_DUPLEX;
+            mode.duplex = duplex;
+        }
+    }
+
+    fn devnames_string(words: &[u16], offset: usize) -> Result<Vec<u16>, String> {
+        if offset < 4 || offset >= words.len() {
+            return Err("PRINT_ERROR: 打印机名称或端口偏移无效。".into());
+        }
+        let length = words[offset..]
+            .iter()
+            .position(|word| *word == 0)
+            .ok_or_else(|| "PRINT_ERROR: 打印机名称或端口未终止。".to_string())?;
+        Ok(words[offset..=offset + length].to_vec())
+    }
+
+    fn selected_printer(memory: Handle) -> Result<(Vec<u16>, Vec<u16>), String> {
+        if memory.is_null() {
+            return Err("PRINT_ERROR: 系统未提供选定打印机的名称。".into());
+        }
+        // DEVNAMES offsets are UTF-16 character offsets, not bytes. Read the
+        // complete selected name: DEVMODE.dmDeviceName truncates at 32 WCHARs.
+        unsafe {
+            let length = GlobalSize(memory);
+            if !(8..=1024 * 1024).contains(&length) || length % 2 != 0 {
+                return Err("PRINT_ERROR: 打印机名称结构无效。".into());
+            }
+            let pointer = GlobalLock(memory) as *const u16;
+            if pointer.is_null() {
+                return Err(failure("无法读取选定打印机"));
+            }
+            let words = std::slice::from_raw_parts(pointer, length / 2);
+            let result = (|| {
+                let name = devnames_string(words, words[1] as usize)?;
+                if name.len() <= 1 {
+                    return Err("PRINT_ERROR: 选定打印机名称为空。".into());
+                }
+                Ok((name, devnames_string(words, words[2] as usize)?))
+            })();
+            GlobalUnlock(memory);
+            result
+        }
+    }
+
+    fn validated_duplex(
+        request: PrintDuplex,
+        capability: i32,
+        mode: &DevMode,
+    ) -> Result<bool, String> {
+        let active = mode.fields & DM_DUPLEX != 0 && matches!(mode.duplex, 2 | 3);
+        if matches!(request, PrintDuplex::LongEdge | PrintDuplex::ShortEdge) && capability != 1 {
+            return Err("PRINT_DUPLEX_UNSUPPORTED: 所选打印机未报告自动双面能力。请选择单面打印或支持自动双面的打印机；未创建打印任务。".into());
+        }
+        if let Some(expected) = request.windows_id() {
+            // Non-duplex printers commonly omit DM_DUPLEX entirely. That is a
+            // valid simplex result, but never an accepted double-sided result.
+            let simplex_only = request == PrintDuplex::Simplex && capability == 0 && !active;
+            if !simplex_only && (mode.fields & DM_DUPLEX == 0 || mode.duplex != expected) {
+                return Err("PRINT_DUPLEX_REJECTED: 打印机驱动未接受所选单双面或翻边方式，请更换设置后重试；未创建打印任务。".into());
+            }
+        }
+        if active && capability != 1 {
+            return Err("PRINT_DUPLEX_UNSUPPORTED: 无法确认所选打印机的自动双面能力，请明确选择单面打印后重试；未创建打印任务。".into());
+        }
+        if mode.fields & DM_DUPLEX != 0 && !matches!(mode.duplex, 1..=3) {
+            return Err(
+                "PRINT_DUPLEX_REJECTED: 打印机返回了无效的单双面设置；未创建打印任务。".into(),
+            );
+        }
+        Ok(active)
+    }
+
+    struct PrinterHandle(Handle);
+    impl Drop for PrinterHandle {
+        fn drop(&mut self) {
+            unsafe {
+                ClosePrinter(self.0);
+            }
+        }
+    }
+    struct GlobalMemory(Handle);
+    impl Drop for GlobalMemory {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    GlobalFree(self.0);
+                }
+            }
+        }
+    }
+
+    /// Merge public changes into this selected driver's private DEVMODE, check
+    /// its accepted duplex value, then apply that exact validated buffer. All
+    /// of these blocking driver calls run exclusively in the print process.
+    fn apply_device_mode(
+        device: &mut PrinterDevice,
+        orientation: i16,
+        options: &PrintOptions,
+    ) -> Result<bool, String> {
+        let mut printer = null_mut();
+        if unsafe { OpenPrinterW(device.printer_name.as_mut_ptr(), &mut printer, null()) } == 0 {
+            return Err(failure("无法校验选定打印机的设置"));
+        }
+        let printer = PrinterHandle(printer);
+        let needed = unsafe {
+            DocumentPropertiesW(
+                null_mut(),
+                printer.0,
+                device.printer_name.as_mut_ptr(),
+                null_mut(),
+                null(),
+                0,
+            )
+        };
+        if needed < size_of::<DevMode>() as i32 || needed > 1024 * 1024 {
+            return Err("PRINT_ERROR: 打印机驱动返回了无效设置长度。".into());
+        }
+        let mut normalized = GlobalMemory(unsafe { GlobalAlloc(0x42, needed as usize) });
+        if normalized.0.is_null() {
+            return Err(failure("无法分配打印机设置"));
+        }
+        let output = unsafe { GlobalLock(normalized.0) as *mut DevMode };
+        if output.is_null() {
+            return Err(failure("无法锁定打印机设置"));
+        }
+        let merged = with_mode(device.devmode, |mode| {
+            configure_mode(mode, orientation, options);
+            let port = if device.port_name.len() > 1 {
+                device.port_name.as_ptr()
+            } else {
+                null()
+            };
+            let capability = unsafe {
+                DeviceCapabilitiesW(device.printer_name.as_ptr(), port, 7, null_mut(), mode)
+            }; // DC_DUPLEX
+            if matches!(
+                options.duplex,
+                PrintDuplex::LongEdge | PrintDuplex::ShortEdge
+            ) && capability != 1
+            {
+                validated_duplex(options.duplex, capability, mode)?;
+            }
+            let result = unsafe {
+                DocumentPropertiesW(
+                    null_mut(),
+                    printer.0,
+                    device.printer_name.as_mut_ptr(),
+                    output,
+                    mode,
+                    10,
+                )
+            }; // DM_IN_BUFFER | DM_OUT_BUFFER; never prompts/spools
+            if result != 1 {
+                return Err("PRINT_ERROR: 打印机驱动未能校验所选设置；未创建打印任务。".into());
+            }
+            Ok(capability)
+        });
+        unsafe {
+            GlobalUnlock(normalized.0);
+        }
+        let capability = merged?;
+        let duplex = with_mode(normalized.0, |mode| {
+            let duplex = validated_duplex(options.duplex, capability, mode)?;
+            if (mode.fields & DM_COPIES != 0 && mode.copies != 1)
+                || (mode.fields & DM_COLLATE != 0 && mode.collate != 0)
+            {
+                return Err("PRINT_ERROR: 打印机驱动未接受应用管理份数的设置。".into());
+            }
+            let dc = unsafe { ResetDCW(device.dc, mode) };
+            if dc.is_null() {
+                return Err(failure("无法应用已校验的打印机设置"));
+            }
+            device.dc = dc;
+            Ok(duplex)
+        })?;
+        unsafe {
+            GlobalFree(device.devmode);
+        }
+        device.devmode = normalized.0;
+        normalized.0 = null_mut();
+        Ok(duplex)
     }
 
     fn choose_device(
         job: &PrintWorkerJob,
         first_orientation: i16,
     ) -> Result<Option<PrinterDevice>, String> {
+        #[cfg(test)]
+        if job.test_driver_settings {
+            if job.test_output_path.is_some() || job.test_raster_directory.is_some() {
+                return Err("PRINT_ERROR: 驱动设置验收不能同时请求输出文件或栅格。".into());
+            }
+            return test_pdf_device(job, first_orientation).map(Some);
+        }
         if let Some(output) = &job.test_output_path {
             validate_test_output(output, &job.pdf_path)?;
             return test_pdf_device(job, first_orientation).map(Some);
@@ -791,6 +1076,8 @@ mod native {
             copies: dialog.copies,
             collate: dialog.flags & PD_COLLATE != 0,
             started: false,
+            printer_name: Vec::new(),
+            port_name: Vec::new(),
         };
         if accepted == 0 {
             let code = unsafe { CommDlgExtendedError() };
@@ -805,6 +1092,8 @@ mod native {
         if device.dc.is_null() {
             return Err("PRINT_ERROR: 未获得打印机设备上下文。".into());
         }
+        let mut device = device;
+        (device.printer_name, device.port_name) = selected_printer(device.devnames)?;
         Ok(Some(device))
     }
 
@@ -825,14 +1114,56 @@ mod native {
         Ok(())
     }
 
+    fn printer_port(printer: Handle) -> Result<Vec<u16>, String> {
+        let mut needed = 0;
+        unsafe {
+            GetPrinterW(printer, 5, null_mut(), 0, &mut needed);
+        }
+        if needed < size_of::<PrinterInfo5>() as u32 || needed > 1024 * 1024 {
+            return Err("PRINT_ERROR: 无法读取验收打印机端口信息。".into());
+        }
+        // usize storage keeps the PRINTER_INFO_5 pointers aligned on x64.
+        let mut storage = vec![0_usize; (needed as usize).div_ceil(size_of::<usize>())];
+        if unsafe { GetPrinterW(printer, 5, storage.as_mut_ptr().cast(), needed, &mut needed) } == 0
+        {
+            return Err(failure("无法读取验收打印机端口"));
+        }
+        let start = storage.as_ptr() as usize;
+        let end = start + storage.len() * size_of::<usize>();
+        let port = unsafe { (*(storage.as_ptr() as *const PrinterInfo5)).port_name } as usize;
+        if port < start + size_of::<PrinterInfo5>() || port >= end || port % 2 != 0 {
+            return Err("PRINT_ERROR: 验收打印机端口结构无效。".into());
+        }
+        let words = unsafe { std::slice::from_raw_parts(port as *const u16, (end - port) / 2) };
+        let length = words
+            .iter()
+            .position(|word| *word == 0)
+            .ok_or_else(|| "PRINT_ERROR: 验收打印机端口名称未终止。".to_string())?;
+        Ok(words[..=length].to_vec())
+    }
+
     fn test_pdf_device(job: &PrintWorkerJob, orientation: i16) -> Result<PrinterDevice, String> {
-        // This verification-only path intentionally has no configurable printer
-        // name. It can never submit to the user's default physical printer.
-        let mut name = wide("Microsoft Print to PDF");
+        // Output-producing verification is always hard-coded to Print to PDF.
+        // A configurable driver is ONLY allowed in settings-only mode, which
+        // returns before StartDoc and rejects both output and raster targets.
+        let printer_name = "Microsoft Print to PDF";
+        #[cfg(test)]
+        let printer_name = if job.test_driver_settings {
+            job.test_driver_printer.as_deref().unwrap_or(printer_name)
+        } else {
+            printer_name
+        };
+        if printer_name.is_empty()
+            || printer_name.contains('\0')
+            || printer_name.encode_utf16().count() > 1024
+        {
+            return Err("PRINT_ERROR: 驱动验收打印机名称无效。".into());
+        }
+        let mut name = wide(printer_name);
         let mut printer: Handle = null_mut();
         // SAFETY: Output handle and UTF-16 name buffers live through the calls.
         if unsafe { OpenPrinterW(name.as_mut_ptr(), &mut printer, null()) } == 0 {
-            return Err(failure("Microsoft Print to PDF 虚拟打印机不可用"));
+            return Err(failure("验收打印机不可用"));
         }
         let needed = unsafe {
             DocumentPropertiesW(
@@ -849,7 +1180,9 @@ mod native {
             unsafe {
                 ClosePrinter(printer);
             }
-            return Err(format!("PRINT_ERROR: Microsoft Print to PDF 驱动设置读取失败（Windows 错误 {code}）。请检查或修复该虚拟打印机；未创建打印任务。"));
+            return Err(format!(
+                "PRINT_ERROR: 验收打印机驱动设置读取失败（Windows 错误 {code}）；未创建打印任务。"
+            ));
         }
         if needed < size_of::<DevMode>() as i32 || needed > 1024 * 1024 {
             unsafe {
@@ -871,6 +1204,16 @@ mod native {
             copies: job.options.copies,
             collate: true,
             started: false,
+            printer_name: name.clone(),
+            port_name: match printer_port(printer) {
+                Ok(port) => port,
+                Err(error) => {
+                    unsafe {
+                        ClosePrinter(printer);
+                    }
+                    return Err(error);
+                }
+            },
         };
         let mode = unsafe { GlobalLock(memory) as *mut DevMode };
         if mode.is_null() {
@@ -889,7 +1232,11 @@ mod native {
             return Err("PRINT_ERROR: 无法取得虚拟打印机设置。".into());
         }
         device.dc = with_mode(memory, |mode| {
-            configure_mode(mode, orientation, &job.options);
+            let initial = PrintOptions {
+                duplex: PrintDuplex::Printer,
+                ..job.options.clone()
+            };
+            configure_mode(mode, orientation, &initial);
             let driver = wide("WINSPOOL");
             let dc = unsafe { CreateDCW(driver.as_ptr(), name.as_ptr(), null(), mode) };
             if dc.is_null() {
@@ -1043,6 +1390,10 @@ mod native {
     }
 
     pub fn run(library_path: &Path, job: PrintWorkerJob) -> Result<PrintResult, String> {
+        #[cfg(test)]
+        if job.test_driver_printer.is_some() && !job.test_driver_settings {
+            return Err("PRINT_ERROR: 指定验收打印机仅允许无打印任务的驱动设置检查。".into());
+        }
         if !library_path.is_absolute() || !job.pdf_path.is_absolute() {
             return Err("PRINT_ERROR: 打印运行库与快照必须使用绝对路径。".into());
         }
@@ -1074,6 +1425,10 @@ mod native {
             if job.test_output_path.is_some() {
                 return Err("PRINT_ERROR: 栅格验收与虚拟打印输出不能同时请求。".into());
             }
+            #[cfg(test)]
+            if job.test_driver_settings {
+                return Err("PRINT_ERROR: 驱动检查不能同时请求栅格。".into());
+            }
             return check_rasters(&document, directory, &job.options);
         }
         let first = document.pages().get(0).map_err(|e| e.to_string())?;
@@ -1098,21 +1453,50 @@ mod native {
         final_options.validate(count)?;
         // ResetDC is required even for the first page: the system dialog may
         // have changed its DEVMODE, and driver-side copies must be cleared.
-        with_mode(device.devmode, |mode| {
-            configure_mode(mode, first_orientation, &job.options);
-            let dc = unsafe { ResetDCW(device.dc, mode) };
-            if dc.is_null() {
-                Err(failure("无法应用打印机设置"))
-            } else {
-                device.dc = dc;
-                Ok(())
+        let duplex = apply_device_mode(&mut device, first_orientation, &job.options)?;
+        let plan = print_side_plan(count, device.copies, device.collate, duplex)?;
+        if duplex {
+            for index in 0..count {
+                let page = document
+                    .pages()
+                    .get(index as i32)
+                    .map_err(|e| e.to_string())?;
+                if desired_orientation(
+                    &job.options,
+                    page.width().value as f64,
+                    page.height().value as f64,
+                ) != first_orientation
+                {
+                    return Err("PRINT_DUPLEX_MIXED_ORIENTATION: 双面打印需要统一纸张方向；请将纸张方向设为“纵向”或“横向”，或选择单面打印。未创建打印任务。".into());
+                }
             }
-        })?;
+        }
         validate_paper_metrics(
             metrics(device.dc),
             job.options.paper_size,
             first_orientation,
         )?;
+        #[cfg(test)]
+        if job.test_driver_settings {
+            let detail = with_mode(device.devmode, |mode| {
+                let capability = unsafe {
+                    DeviceCapabilitiesW(
+                        device.printer_name.as_ptr(),
+                        device.port_name.as_ptr(),
+                        7,
+                        null_mut(),
+                        mode,
+                    )
+                };
+                Ok(format!("{}: DC_DUPLEX={capability}; dmFields={:#x}; dmDuplex={}; effective duplex={duplex}; no StartDoc or spool job.", String::from_utf16_lossy(&device.printer_name[..device.printer_name.len()-1]), mode.fields, mode.duplex))
+            })?;
+            return Ok(PrintResult {
+                status: "driver-checked".into(),
+                page_count: count as u32,
+                copies: device.copies,
+                warnings: vec![detail],
+            });
+        }
         // Validate every explicitly sampled page before StartDoc. A later large
         // sheet must not produce a partially printed job before a budget error.
         if job.options.dpi.is_some() {
@@ -1126,15 +1510,7 @@ mod native {
                 let height = page.height().value as f64;
                 let orientation = desired_orientation(&job.options, width, height);
                 if orientation != previous_orientation {
-                    with_mode(device.devmode, |mode| {
-                        configure_mode(mode, orientation, &job.options);
-                        let dc = unsafe { ResetDCW(device.dc, mode) };
-                        if dc.is_null() {
-                            return Err(failure("无法检查打印纸张方向"));
-                        }
-                        device.dc = dc;
-                        Ok(())
-                    })?;
+                    apply_device_mode(&mut device, orientation, &job.options)?;
                     previous_orientation = orientation;
                 }
                 let page_metrics = metrics(device.dc);
@@ -1144,15 +1520,7 @@ mod native {
                     .map_err(|error| format!("{error}（打印第 {} 页）", index + 1))?;
             }
             if previous_orientation != first_orientation {
-                with_mode(device.devmode, |mode| {
-                    configure_mode(mode, first_orientation, &job.options);
-                    let dc = unsafe { ResetDCW(device.dc, mode) };
-                    if dc.is_null() {
-                        return Err(failure("无法恢复首张纸张方向"));
-                    }
-                    device.dc = dc;
-                    Ok(())
-                })?;
+                apply_device_mode(&mut device, first_orientation, &job.options)?;
             }
         }
         let name = wide(&clean_job_name(&job.job_name));
@@ -1186,11 +1554,16 @@ mod native {
         let mut clipped = false;
         let mut reduced = false;
         let mut previous_orientation = first_orientation;
-        for sheet in 0..count * device.copies as usize {
-            let index = if device.collate {
-                sheet % count
-            } else {
-                sheet / device.copies as usize
+        for index in plan {
+            let Some(index) = index else {
+                // An explicit empty back keeps odd-length copies on separate
+                // physical sheets. No raster allocation is needed.
+                unsafe {
+                    if StartPage(device.dc) <= 0 || EndPage(device.dc) <= 0 {
+                        return Err(failure("无法发送双面打印的空白背面"));
+                    }
+                }
+                continue;
             };
             let page = document
                 .pages()
@@ -1200,16 +1573,7 @@ mod native {
             let page_height = page.height().value as f64;
             let orientation = desired_orientation(&job.options, page_width, page_height);
             if orientation != previous_orientation {
-                with_mode(device.devmode, |mode| {
-                    configure_mode(mode, orientation, &job.options);
-                    let dc = unsafe { ResetDCW(device.dc, mode) };
-                    if dc.is_null() {
-                        Err(failure("无法切换打印纸张方向"))
-                    } else {
-                        device.dc = dc;
-                        Ok(())
-                    }
-                })?;
+                apply_device_mode(&mut device, orientation, &job.options)?;
                 previous_orientation = orientation;
             }
             let layout = page_layout(
@@ -1315,6 +1679,7 @@ mod native {
             copies: 2,
             paper_size: PrintPaper::A3,
             color: PrintColor::Grayscale,
+            duplex: PrintDuplex::Printer,
             dpi: None,
         };
         configure_mode(&mut mode, 2, &options);
@@ -1330,6 +1695,109 @@ mod native {
         );
         assert_ne!(mode.fields & DM_COLOR, 0);
         assert_ne!(mode.fields & DM_PAPERSIZE, 0);
+    }
+
+    #[test]
+    fn duplex_changes_and_driver_downgrades_are_validated() {
+        let mut mode: DevMode = unsafe { zeroed() };
+        let mut options: PrintOptions =
+            serde_json::from_str(r#"{"scale":"fit","orientation":"auto","copies":1}"#).unwrap();
+        mode.duplex = 3;
+        mode.fields = DM_DUPLEX;
+        configure_mode(&mut mode, 1, &options);
+        assert_eq!(mode.duplex, 3, "Driver default must preserve properties");
+        assert!(validated_duplex(PrintDuplex::Printer, 1, &mode).unwrap());
+        for (duplex, expected) in [
+            (PrintDuplex::Simplex, 1),
+            (PrintDuplex::LongEdge, 2),
+            (PrintDuplex::ShortEdge, 3),
+        ] {
+            options.duplex = duplex;
+            configure_mode(&mut mode, 2, &options);
+            assert_eq!(mode.duplex, expected);
+            assert_ne!(mode.fields & DM_DUPLEX, 0);
+            assert_eq!(
+                validated_duplex(duplex, 1, &mode).unwrap(),
+                duplex != PrintDuplex::Simplex
+            );
+            if duplex != PrintDuplex::Simplex {
+                assert!(validated_duplex(duplex, 0, &mode)
+                    .unwrap_err()
+                    .starts_with("PRINT_DUPLEX_UNSUPPORTED:"));
+                assert!(validated_duplex(duplex, -1, &mode).is_err());
+                mode.duplex = 1;
+                assert!(validated_duplex(duplex, 1, &mode)
+                    .unwrap_err()
+                    .starts_with("PRINT_DUPLEX_REJECTED:"));
+                mode.duplex = expected;
+                mode.fields &= !DM_DUPLEX;
+                assert!(validated_duplex(duplex, 1, &mode).is_err());
+            }
+        }
+        mode.fields = 0;
+        mode.duplex = 0;
+        assert!(!validated_duplex(PrintDuplex::Simplex, 0, &mode).unwrap());
+        assert!(!validated_duplex(PrintDuplex::Printer, 0, &mode).unwrap());
+        mode.fields = DM_DUPLEX;
+        mode.duplex = 5;
+        assert!(validated_duplex(PrintDuplex::Printer, 1, &mode).is_err());
+        assert_eq!(
+            devnames_string(&[0, 0, 0, 0, 65, 66, 0], 4).unwrap(),
+            vec![65, 66, 0]
+        );
+        assert!(devnames_string(&[0, 0, 0, 0, 65], 4).is_err());
+        assert!(devnames_string(&[0, 0, 0, 0, 0], 3).is_err());
+    }
+
+    #[test]
+    #[ignore = "Read-only installed Windows driver check; set JERRIVELL_TEST_PRINTER explicitly. Never calls StartDoc."]
+    fn installed_driver_duplex_without_spooling() {
+        let name = std::env::var("JERRIVELL_TEST_PRINTER")
+            .expect("Set JERRIVELL_TEST_PRINTER to the exact installed queue name");
+        let options: PrintOptions =
+            serde_json::from_str(r#"{"scale":"fit","orientation":"portrait","copies":1}"#).unwrap();
+        let mut job = PrintWorkerJob {
+            pdf_path: PathBuf::new(),
+            options,
+            owner: 0,
+            job_name: "Read-only driver validation".into(),
+            test_output_path: None,
+            test_raster_directory: None,
+            test_driver_settings: true,
+            test_driver_printer: Some(name.clone()),
+        };
+        for duplex in [
+            PrintDuplex::Printer,
+            PrintDuplex::Simplex,
+            PrintDuplex::LongEdge,
+            PrintDuplex::ShortEdge,
+        ] {
+            job.options.duplex = duplex;
+            let mut device = test_pdf_device(&job, 1).expect("Read installed driver (no spool)");
+            let capability = with_mode(device.devmode, |mode| {
+                Ok(unsafe {
+                    DeviceCapabilitiesW(
+                        device.printer_name.as_ptr(),
+                        device.port_name.as_ptr(),
+                        7,
+                        null_mut(),
+                        mode,
+                    )
+                })
+            })
+            .unwrap();
+            let result = apply_device_mode(&mut device, 1, &job.options);
+            println!("printer={name:?}; DC_DUPLEX={capability}; request={duplex:?}; result={result:?}; StartDoc was never called");
+            if matches!(duplex, PrintDuplex::LongEdge | PrintDuplex::ShortEdge) && capability != 1 {
+                assert!(result.unwrap_err().starts_with("PRINT_DUPLEX_UNSUPPORTED:"));
+            } else {
+                assert_eq!(
+                    result.unwrap(),
+                    matches!(duplex, PrintDuplex::LongEdge | PrintDuplex::ShortEdge)
+                );
+            }
+            assert!(!device.started);
+        }
     }
 }
 
@@ -1356,6 +1824,7 @@ mod tests {
             serde_json::from_str(r#"{"scale":"fit","orientation":"auto","copies":1}"#).unwrap();
         assert_eq!(options.paper_size, PrintPaper::Printer);
         assert_eq!(options.color, PrintColor::Printer);
+        assert_eq!(options.duplex, PrintDuplex::Printer);
         assert_eq!(options.dpi, None);
         assert!(validate_paper_metrics(printer(), PrintPaper::Letter, 1).is_ok());
         assert!(validate_paper_metrics(printer(), PrintPaper::A4, 1).is_err());
@@ -1381,6 +1850,45 @@ mod tests {
         assert_eq!((layout.width, layout.height), (5100, 6600));
         assert_eq!((layout.x, layout.y), (-150, -100));
         assert!(layout.clipped);
+    }
+
+    #[test]
+    fn duplex_pairs_copies_and_blank_backs_before_the_spooler() {
+        let p = Some;
+        assert_eq!(
+            print_side_plan(3, 2, true, true).unwrap(),
+            vec![p(0), p(1), p(2), None, p(0), p(1), p(2), None]
+        );
+        assert_eq!(
+            print_side_plan(3, 2, false, true).unwrap(),
+            vec![p(0), p(1), p(0), p(1), p(2), None, p(2), None]
+        );
+        assert_eq!(
+            print_side_plan(2, 2, false, true).unwrap(),
+            vec![p(0), p(1), p(0), p(1)]
+        );
+        assert_eq!(
+            print_side_plan(3, 2, false, false).unwrap(),
+            vec![p(0), p(0), p(1), p(1), p(2), p(2)]
+        );
+        assert!(print_side_plan(4999, 2, true, true).is_ok());
+        assert!(
+            print_side_plan(101, 99, true, true).is_err(),
+            "Blank backs count toward the 10000-side limit"
+        );
+        for bad in ["duplex", "manual", "longedge", "invalid"] {
+            assert!(serde_json::from_value::<PrintOptions>(
+                json!({"scale":"fit","orientation":"auto","copies":1,"duplex":bad})
+            )
+            .is_err());
+        }
+        for mode in ["printer", "simplex", "longEdge", "shortEdge"] {
+            let options: PrintOptions = serde_json::from_value(
+                json!({"scale":"fit","orientation":"auto","copies":1,"duplex":mode}),
+            )
+            .unwrap();
+            assert_eq!(serde_json::to_value(&options).unwrap()["duplex"], mode);
+        }
     }
 
     #[test]
@@ -1419,6 +1927,7 @@ mod tests {
             copies: 0,
             paper_size: PrintPaper::Printer,
             color: PrintColor::Printer,
+            duplex: PrintDuplex::Printer,
             dpi: None,
         }
         .validate(1)
@@ -1429,6 +1938,7 @@ mod tests {
             copies: 99,
             paper_size: PrintPaper::Printer,
             color: PrintColor::Printer,
+            duplex: PrintDuplex::Printer,
             dpi: None,
         }
         .validate(5000)
@@ -1439,6 +1949,7 @@ mod tests {
             copies: 1,
             paper_size: PrintPaper::Printer,
             color: PrintColor::Printer,
+            duplex: PrintDuplex::Printer,
             dpi: None,
         }
         .validate(0)

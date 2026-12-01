@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Local preview geometry only: zooming never requests another PDF/image raster.
 export const MIN_PREVIEW_ZOOM = .25;
 export const MAX_PREVIEW_ZOOM = 8;
 const PADDING = 12;
@@ -38,7 +37,7 @@ export function previewWheelScale(scale: number, delta: number, mode: number, vi
 }
 
 export function createPreviewZoomController(viewport: HTMLDivElement, extent: HTMLDivElement, paper: HTMLDivElement,
-  width: number, height: number, onScale: (scale: number) => void, disabled = false) {
+  width: number, height: number, onScale: (scale: number) => void, disabled = false, onPaperWidth?: (width: number, pixelRatio: number) => void) {
   // The outer box is independent of native scrollbar gutters. clientWidth /
   // clientHeight round fractional CSS pixels and shrink when bars appear;
   // using those as the fit basis caused a resize -> fit -> scrollbar 2-cycle.
@@ -55,6 +54,7 @@ export function createPreviewZoomController(viewport: HTMLDivElement, extent: HT
   // Read-only preview images do not capture the pointer. A release outside the
   // viewport must still unlock zoom; drawing canvases keep their own capture.
   const releaseTarget = viewport.ownerDocument?.defaultView ?? viewport;
+  const reportPaperWidth = () => onPaperWidth?.(current.paperWidth, viewport.ownerDocument?.defaultView?.devicePixelRatio ?? 1);
   const snapshot = () => pending ?? { ...current, scrollLeft: viewport.scrollLeft, scrollTop: viewport.scrollTop };
   const paint = () => {
     frame = null; if (disposed || !pending) return;
@@ -70,6 +70,7 @@ export function createPreviewZoomController(viewport: HTMLDivElement, extent: HT
     write(paper, 'left', `${current.left}px`); write(paper, 'top', `${current.top}px`);
     viewport.scrollLeft = current.scrollLeft; viewport.scrollTop = current.scrollTop;
     if (reportedScale !== current.scale) { reportedScale = current.scale; onScale(current.scale); }
+    reportPaperWidth();
   };
   const schedule = (next: PreviewLayout) => { pending = next; if (frame === null) frame = requestAnimationFrame(paint); };
   const resize = () => {
@@ -107,6 +108,7 @@ export function createPreviewZoomController(viewport: HTMLDivElement, extent: HT
   for (const type of ['pointerup', 'pointercancel']) releaseTarget.addEventListener(type, finish as EventListener, true);
   viewport.addEventListener('lostpointercapture', finish as EventListener, true);
   const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
+  if (onPaperWidth) releaseTarget.addEventListener('resize', reportPaperWidth);
   observer?.observe(viewport); schedule(current);
   return {
     zoomBy(factor: number) { if (blocked || pointers.size) return; const before = snapshot(); schedule(zoomPreviewAt(before, width, height, before.scale * factor, before.viewportWidth / 2, before.viewportHeight / 2, before.viewportWidth, before.viewportHeight, before.fitWidth, before.fitHeight)); },
@@ -117,6 +119,7 @@ export function createPreviewZoomController(viewport: HTMLDivElement, extent: HT
       viewport.removeEventListener('wheel', wheel); viewport.removeEventListener('pointerdown', start, true);
       for (const type of ['pointerup', 'pointercancel']) releaseTarget.removeEventListener(type, finish as EventListener, true);
       viewport.removeEventListener('lostpointercapture', finish as EventListener, true);
+      if (onPaperWidth) releaseTarget.removeEventListener('resize', reportPaperWidth);
     },
   };
 }

@@ -498,7 +498,10 @@ fn native_text_line_spacing_preview_alignment_and_overflow() {
         .unwrap();
     assert_eq!(spaced_matches.len(), 1);
     assert_eq!(spaced_matches[0].match_count, 1);
-    assert!(!spaced_matches[0].rects.is_empty(), "Inferred letter spacing retains highlight geometry");
+    assert!(
+        !spaced_matches[0].rects.is_empty(),
+        "Inferred letter spacing retains highlight geometry"
+    );
     let styled_path = temp.path().join("styled-search.pdf");
     engine
         .save_document(

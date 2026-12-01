@@ -6,15 +6,19 @@ import { createPreviewZoomController } from '../previewZoom';
 import { useI18n } from '../i18n';
 import './preview-zoom.css';
 
-export function PreviewZoom({ width, height, resetKey, label, children, disabled = false, className = '' }: {
+export function PreviewZoom({ width, height, resetKey, label, children, disabled = false, className = '', onPaperWidth }: {
   width: number; height: number; resetKey: string; label: string; children: ReactNode; disabled?: boolean; className?: string;
+  onPaperWidth?: (width: number, pixelRatio: number) => void;
 }) {
   const { t } = useI18n(), [scale, setScale] = useState(1);
   const viewport = useRef<HTMLDivElement>(null), extent = useRef<HTMLDivElement>(null), paper = useRef<HTMLDivElement>(null);
   const controller = useRef<ReturnType<typeof createPreviewZoomController> | null>(null);
+  const reportWidth = useRef(onPaperWidth);
+  reportWidth.current = onPaperWidth;
   useEffect(() => {
     if (!viewport.current || !extent.current || !paper.current) return;
-    controller.current = createPreviewZoomController(viewport.current, extent.current, paper.current, width, height, setScale, disabled);
+    const notify = reportWidth.current ? (value: number, ratio: number) => reportWidth.current?.(value, ratio) : undefined;
+    controller.current = createPreviewZoomController(viewport.current, extent.current, paper.current, width, height, setScale, disabled, notify);
     return () => { controller.current?.destroy(); controller.current = null; };
   }, [width, height, resetKey]);
   useEffect(() => { controller.current?.setDisabled(disabled); }, [disabled]);

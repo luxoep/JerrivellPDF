@@ -117,8 +117,13 @@ fn original_edits_preserve_line_styles_across_content_streams() {
         },
         b"0 0 1 rg 0 0 6 6 re f".to_vec(),
     ));
-    drawing.get_dictionary_mut(page).unwrap()
-        .get_mut(b"Resources").unwrap().as_dict_mut().unwrap()
+    drawing
+        .get_dictionary_mut(page)
+        .unwrap()
+        .get_mut(b"Resources")
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
         .set("XObject", dictionary! { "Detail" => form });
     let first = drawing.add_object(lopdf::Stream::new(
         dictionary! {},
@@ -127,21 +132,25 @@ fn original_edits_preserve_line_styles_across_content_streams() {
     let mut second = b"20 180 m 210 180 l S\n[] 0 d 20 140 m 210 140 l S\nQ\nq 50 310 200 -45 re W n 20 278 m 250 278 l S Q\n".to_vec();
     second.extend(drawing.get_page_content(page));
     let second = drawing.add_object(lopdf::Stream::new(dictionary! {}, second));
-    drawing.get_dictionary_mut(page).unwrap().set(
-        "Contents",
-        vec![first.into(), second.into()],
-    );
+    drawing
+        .get_dictionary_mut(page)
+        .unwrap()
+        .set("Contents", vec![first.into(), second.into()]);
     drawing.save(&source).unwrap();
     let original_bytes = fs::read(&source).unwrap();
     let mut engine = PdfEngine::new(native_pdfium());
-    let opened = engine.open_document(source.to_str().unwrap(), None).unwrap();
+    let opened = engine
+        .open_document(source.to_str().unwrap(), None)
+        .unwrap();
     let original = plan(&opened, 0);
     let inspection = engine.inspect_page_content(&original).unwrap();
     let text = inspection
-        .objects.iter()
+        .objects
+        .iter()
         .find(|item| item.text.as_deref() == Some("AlphaOld"))
         .unwrap();
-    let render = |engine: &PdfEngine<'_>, page: &PageRef| pixels(engine.render_page(page, 800).unwrap());
+    let render =
+        |engine: &PdfEngine<'_>, page: &PageRef| pixels(engine.render_page(page, 800).unwrap());
     let before = render(&engine, &original);
     let line_pixels = |image: &RgbaImage| {
         [44, 80, 160, 240, 320]
@@ -150,40 +159,80 @@ fn original_edits_preserve_line_styles_across_content_streams() {
             .collect::<Vec<_>>()
     };
     let has_gap = |y| (42..420).any(|x| before.get_pixel(x, y).0[0] == 255);
-    assert!(has_gap(160) && has_gap(240), "dash patterns must include gaps");
-    assert!(!has_gap(80) && !has_gap(320), "solid paths must be continuous");
+    assert!(
+        has_gap(160) && has_gap(240),
+        "dash patterns must include gaps"
+    );
+    assert!(
+        !has_gap(80) && !has_gap(320),
+        "solid paths must be continuous"
+    );
 
     let layers = engine
         .render_object_layers(&original, text.object_index, &text.fingerprint, 800)
         .unwrap();
-    assert!(line_pixels(&pixels(layers.lower)) == line_pixels(&before), "drag preview changes line styles");
+    assert!(
+        line_pixels(&pixels(layers.lower)) == line_pixels(&before),
+        "drag preview changes line styles"
+    );
 
     let mut edited = original.clone();
-    edited.content_edits.push(patch(text, json!({"text":"BetaNew"})));
+    edited
+        .content_edits
+        .push(patch(text, json!({"text":"BetaNew"})));
     let edited_pixels = render(&engine, &edited);
-    assert!(line_pixels(&edited_pixels) == line_pixels(&before), "editing changes neighboring line styles");
+    assert!(
+        line_pixels(&edited_pixels) == line_pixels(&before),
+        "editing changes neighboring line styles"
+    );
 
     let path = directory.path().join("edited.pdf");
-    engine.save_document(path.to_str().unwrap(), &[edited]).unwrap();
+    engine
+        .save_document(path.to_str().unwrap(), &[edited])
+        .unwrap();
     let reopened = engine.open_document(path.to_str().unwrap(), None).unwrap();
     let saved = plan(&reopened, 0);
-    assert!(render(&engine, &saved) == edited_pixels, "saving changes the edited preview");
-    assert!(engine.page_content_text(&saved).unwrap().contains("BetaNew"));
+    assert!(
+        render(&engine, &saved) == edited_pixels,
+        "saving changes the edited preview"
+    );
+    assert!(engine
+        .page_content_text(&saved)
+        .unwrap()
+        .contains("BetaNew"));
 
-    let region =[(0.58, 0.22), (0.8, 0.22), (0.8, 0.35), (0.58, 0.35)]
+    let region = [(0.58, 0.22), (0.8, 0.22), (0.8, 0.35), (0.58, 0.35)]
         .map(|(x, y)| ImagePoint { x, y })
         .to_vec();
-    let asset = engine.edit_feature(&FeatureRequest::Extract { page: original.clone(), region: region.clone() }).unwrap();
-    let generated = engine.generate_pages(&GeneratePages::CutFeature { page: original, region }).unwrap();
+    let asset = engine
+        .edit_feature(&FeatureRequest::Extract {
+            page: original.clone(),
+            region: region.clone(),
+        })
+        .unwrap();
+    let generated = engine
+        .generate_pages(&GeneratePages::CutFeature {
+            page: original,
+            region,
+        })
+        .unwrap();
     let mut with_fragment = plan(&generated, 0);
-    with_fragment.overlays.push(serde_json::from_value(json!({
-        "id": "fragment", "assetId": asset.id, "x": 0.6, "y": 0.6,
-        "width": 0.22, "height": 0.13, "opacity": 1.0
-    })).unwrap());
+    with_fragment.overlays.push(
+        serde_json::from_value(json!({
+            "id": "fragment", "assetId": asset.id, "x": 0.6, "y": 0.6,
+            "width": 0.22, "height": 0.13, "opacity": 1.0
+        }))
+        .unwrap(),
+    );
     let path = directory.path().join("fragment.pdf");
-    engine.save_document(path.to_str().unwrap(), &[with_fragment]).unwrap();
+    engine
+        .save_document(path.to_str().unwrap(), &[with_fragment])
+        .unwrap();
     let reopened = engine.open_document(path.to_str().unwrap(), None).unwrap();
-    assert!(line_pixels(&render(&engine, &plan(&reopened, 0))) == line_pixels(&before), "feature export changes line styles outside the cut");
+    assert!(
+        line_pixels(&render(&engine, &plan(&reopened, 0))) == line_pixels(&before),
+        "feature export changes line styles outside the cut"
+    );
     assert_eq!(fs::read(&source).unwrap(), original_bytes);
 }
 
@@ -193,18 +242,27 @@ fn original_edit_preserves_shading_and_inline_images_in_other_streams() {
     let directory = tempfile::tempdir().unwrap();
     let mut drawing = lopdf::Document::load_mem(&base_pdf(0, false)).unwrap();
     let page = drawing.get_pages()[&1];
-    drawing.get_dictionary_mut(page).unwrap()
-        .get_mut(b"Resources").unwrap().as_dict_mut().unwrap().set("Shading", dictionary! {
-            "Gradient" => dictionary! {
-                "ShadingType" => 2, "ColorSpace" => "DeviceRGB",
-                "Coords" => vec![180.into(), 0.into(), 220.into(), 0.into()],
-                "Function" => dictionary! {
-                    "FunctionType" => 2, "Domain" => vec![0.into(), 1.into()],
-                    "C0" => vec![1.into(), 0.into(), 0.into()],
-                    "C1" => vec![0.into(), 0.into(), 1.into()], "N" => 1,
+    drawing
+        .get_dictionary_mut(page)
+        .unwrap()
+        .get_mut(b"Resources")
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
+        .set(
+            "Shading",
+            dictionary! {
+                "Gradient" => dictionary! {
+                    "ShadingType" => 2, "ColorSpace" => "DeviceRGB",
+                    "Coords" => vec![180.into(), 0.into(), 220.into(), 0.into()],
+                    "Function" => dictionary! {
+                        "FunctionType" => 2, "Domain" => vec![0.into(), 1.into()],
+                        "C0" => vec![1.into(), 0.into(), 0.into()],
+                        "C1" => vec![0.into(), 0.into(), 1.into()], "N" => 1,
+                    },
                 },
             },
-        });
+        );
     let gradient = drawing.add_object(lopdf::Stream::new(
         dictionary! {},
         b"q 180 40 40 30 re W n /Gradient sh Q\n".to_vec(),
@@ -216,12 +274,15 @@ fn original_edit_preserves_shading_and_inline_images_in_other_streams() {
     let text_stream = drawing.get_page_contents(page)[0];
     let mut engine = PdfEngine::new(native_pdfium());
     for (name, artwork_stream, pixel_x) in [("shading", gradient, 400), ("inline", inline, 520)] {
-        drawing.get_dictionary_mut(page).unwrap().set(
-            "Contents", vec![artwork_stream.into(), text_stream.into()],
-        );
+        drawing
+            .get_dictionary_mut(page)
+            .unwrap()
+            .set("Contents", vec![artwork_stream.into(), text_stream.into()]);
         let source = directory.path().join(format!("{name}.pdf"));
         drawing.save(&source).unwrap();
-        let opened = engine.open_document(source.to_str().unwrap(), None).unwrap();
+        let opened = engine
+            .open_document(source.to_str().unwrap(), None)
+            .unwrap();
         let mut edited = plan(&opened, 0);
         let sample = |engine: &PdfEngine<'_>, page: &PageRef| {
             let rendered = pixels(engine.render_page(page, 800).unwrap());
@@ -230,14 +291,29 @@ fn original_edit_preserves_shading_and_inline_images_in_other_streams() {
         let artwork = sample(&engine, &edited);
         assert_ne!(artwork, Rgba([255; 4]));
         let inspection = engine.inspect_page_content(&edited).unwrap();
-        let text = inspection.objects.iter().find(|item| item.text.as_deref() == Some("AlphaOld")).unwrap();
-        edited.content_edits.push(patch(text, json!({"text":"BetaNew"})));
+        let text = inspection
+            .objects
+            .iter()
+            .find(|item| item.text.as_deref() == Some("AlphaOld"))
+            .unwrap();
+        edited
+            .content_edits
+            .push(patch(text, json!({"text":"BetaNew"})));
         let path = directory.path().join(format!("edited-{name}.pdf"));
-        engine.save_document(path.to_str().unwrap(), &[edited]).unwrap();
+        engine
+            .save_document(path.to_str().unwrap(), &[edited])
+            .unwrap();
         let reopened = engine.open_document(path.to_str().unwrap(), None).unwrap();
         let saved = plan(&reopened, 0);
-        assert_eq!(sample(&engine, &saved), artwork, "{name} changed after saving");
-        assert!(engine.page_content_text(&saved).unwrap().contains("BetaNew"));
+        assert_eq!(
+            sample(&engine, &saved),
+            artwork,
+            "{name} changed after saving"
+        );
+        assert!(engine
+            .page_content_text(&saved)
+            .unwrap()
+            .contains("BetaNew"));
     }
 }
 
@@ -353,10 +429,7 @@ fn original_objects_edit_search_geometry_images_delete_and_round_trip() {
         );
         let reopened_info = engine.inspect_page_content(&plan(&reopened, 0)).unwrap();
         assert_eq!(reopened_info.total_objects, inspection.total_objects);
-        assert!(reopened_info
-            .objects
-            .iter()
-            .any(|o| o.kind == "path"));
+        assert!(reopened_info.objects.iter().any(|o| o.kind == "path"));
 
         // Native removal, not overpainting. The deleted original identity stays
         // in inspection results for restoring the immutable plan.
@@ -606,19 +679,27 @@ fn page_region_erase_keeps_text_paths_and_original_image_resolution() {
     let source = directory.path().join("layers.pdf");
     let mut doc = lopdf::Document::load_mem(&base_pdf(0, false)).unwrap();
     let rgb = [238, 51, 34].repeat(3400 * 32);
-    let image = doc.add_object(lopdf::Stream::new(dictionary! {
-        "Type" => "XObject", "Subtype" => "Image", "Width" => 3400,
-        "Height" => 32, "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8,
-    }, rgb));
+    let image = doc.add_object(lopdf::Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Image", "Width" => 3400,
+            "Height" => 32, "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8,
+        },
+        rgb,
+    ));
     let form = doc.add_object(lopdf::Stream::new(dictionary! {
         "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
         "Resources" => dictionary! {},
     }, b"0 0.7 0 rg 0 0 100 100 re f".to_vec()));
     let page = doc.get_pages()[&1];
-    doc.get_dictionary_mut(page).unwrap()
-        .get_mut(b"Resources").unwrap().as_dict_mut().unwrap()
+    doc.get_dictionary_mut(page)
+        .unwrap()
+        .get_mut(b"Resources")
+        .unwrap()
+        .as_dict_mut()
+        .unwrap()
         .set("XObject", dictionary! {"Raster" => image, "Nested" => form});
-    let mut stream = b"q 140 0 0 50 45 50 cm /Raster Do Q\nq 1 0 0 1 260 60 cm /Nested Do Q\n".to_vec();
+    let mut stream =
+        b"q 140 0 0 50 45 50 cm /Raster Do Q\nq 1 0 0 1 260 60 cm /Nested Do Q\n".to_vec();
     stream.extend(doc.get_page_content(page));
     doc.change_page_content(page, stream).unwrap();
     let mut bytes = Vec::new();
@@ -626,23 +707,43 @@ fn page_region_erase_keeps_text_paths_and_original_image_resolution() {
     fs::write(&source, &bytes).unwrap();
 
     let mut engine = PdfEngine::new(native_pdfium());
-    let opened = engine.open_document(source.to_str().unwrap(), None).unwrap();
+    let opened = engine
+        .open_document(source.to_str().unwrap(), None)
+        .unwrap();
     let start = plan(&opened, 0);
-    let rect = |x0, y0, x1, y1| vec![
-        ImagePoint { x: x0, y: y0 }, ImagePoint { x: x1, y: y0 },
-        ImagePoint { x: x1, y: y1 }, ImagePoint { x: x0, y: y1 },
-    ];
-    assert!(engine.erase_regions(&start, &[rect(0.1, 0.25, 0.5, 0.5)]).is_err());
-    let edited = engine.generate_pages(&GeneratePages::EraseRegions {
-        page: start.clone(),
-        regions: vec![rect(0.13, 0.67, 0.22, 0.81), rect(0.20, 0.69, 0.27, 0.81), rect(0.70, 0.55, 0.82, 0.70)],
-    }).unwrap();
+    let rect = |x0, y0, x1, y1| {
+        vec![
+            ImagePoint { x: x0, y: y0 },
+            ImagePoint { x: x1, y: y0 },
+            ImagePoint { x: x1, y: y1 },
+            ImagePoint { x: x0, y: y1 },
+        ]
+    };
+    assert!(engine
+        .erase_regions(&start, &[rect(0.1, 0.25, 0.5, 0.5)])
+        .is_err());
+    let edited = engine
+        .generate_pages(&GeneratePages::EraseRegions {
+            page: start.clone(),
+            regions: vec![
+                rect(0.13, 0.67, 0.22, 0.81),
+                rect(0.20, 0.69, 0.27, 0.81),
+                rect(0.70, 0.55, 0.82, 0.70),
+            ],
+        })
+        .unwrap();
     let edited = plan(&edited, 0);
-    let rendered = |engine: &PdfEngine<'_>, page: &PageRef| pixels(engine.render_page(page, 800).unwrap());
+    let rendered =
+        |engine: &PdfEngine<'_>, page: &PageRef| pixels(engine.render_page(page, 800).unwrap());
     let original = rendered(&engine, &start);
     let after = rendered(&engine, &edited);
     let pixel = |image: &RgbaImage, x: f32, y: f32| {
-        image.get_pixel((x * image.width() as f32) as u32, (y * image.height() as f32) as u32).0
+        image
+            .get_pixel(
+                (x * image.width() as f32) as u32,
+                (y * image.height() as f32) as u32,
+            )
+            .0
     };
     for (x, y) in [(0.16, 0.79), (0.21, 0.79), (0.25, 0.79), (0.74, 0.60)] {
         assert_ne!(pixel(&original, x, y), [255; 4]);
@@ -652,31 +753,65 @@ fn page_region_erase_keeps_text_paths_and_original_image_resolution() {
         assert_eq!(pixel(&after, x, y), pixel(&original, x, y));
     }
     let objects = engine.inspect_page_content(&edited).unwrap().objects;
-    assert!(objects.iter().any(|object| object.editable && object.kind == "path"));
-    let text = objects.iter().find(|object| object.text.as_deref() == Some("AlphaOld")).unwrap();
-    assert!(text.editable, "text stays editable where it overlaps the masked image");
-    assert!(engine.page_content_text(&edited).unwrap().contains("AlphaOld"));
+    assert!(objects
+        .iter()
+        .any(|object| object.editable && object.kind == "path"));
+    let text = objects
+        .iter()
+        .find(|object| object.text.as_deref() == Some("AlphaOld"))
+        .unwrap();
+    assert!(
+        text.editable,
+        "text stays editable where it overlaps the masked image"
+    );
+    assert!(engine
+        .page_content_text(&edited)
+        .unwrap()
+        .contains("AlphaOld"));
 
-    let rotated = PageRef { rotation: 90, ..edited };
-    let erased_again = engine.erase_regions(&rotated, &[rect(0.18, 0.29, 0.23, 0.37)]).unwrap();
+    let rotated = PageRef {
+        rotation: 90,
+        ..edited
+    };
+    let erased_again = engine
+        .erase_regions(&rotated, &[rect(0.18, 0.29, 0.23, 0.37)])
+        .unwrap();
     let mut export = plan(&erased_again, 0);
     let previous = rendered(&engine, &rotated);
     let result = rendered(&engine, &export);
     assert_ne!(pixel(&previous, 0.21, 0.32), [255; 4]);
     assert_eq!(pixel(&result, 0.21, 0.32), [255; 4]);
-    let stamp = engine.register_image(&png_data_url([25, 100, 200, 255])).unwrap();
+    let stamp = engine
+        .register_image(&png_data_url([25, 100, 200, 255]))
+        .unwrap();
     export.overlays = vec![serde_json::from_value(json!({"id":"stamp","assetId":stamp.id,"x":0.05,"y":0.05,"width":0.08,"height":0.08,"opacity":1})).unwrap()];
     let destination = directory.path().join("export.pdf");
-    engine.save_document(destination.to_str().unwrap(), &[export.clone()]).unwrap();
-    let reopened = engine.open_document(destination.to_str().unwrap(), None).unwrap();
+    engine
+        .save_document(destination.to_str().unwrap(), &[export.clone()])
+        .unwrap();
+    let reopened = engine
+        .open_document(destination.to_str().unwrap(), None)
+        .unwrap();
     let reopened = plan(&reopened, 0);
     assert_eq!(rendered(&engine, &export), rendered(&engine, &reopened));
     assert_eq!(pixel(&rendered(&engine, &reopened), 0.21, 0.32), [255; 4]);
-    assert!(engine.page_content_text(&reopened).unwrap().contains("KeepText"));
+    assert!(engine
+        .page_content_text(&reopened)
+        .unwrap()
+        .contains("KeepText"));
     let exported = lopdf::Document::load(&destination).unwrap();
-    assert!(exported.objects.values().filter_map(|value| value.as_stream().ok()).any(|stream| {
-        stream.dict.get(b"Width").and_then(lopdf::Object::as_i64).ok() == Some(3400)
-    }));
+    assert!(exported
+        .objects
+        .values()
+        .filter_map(|value| value.as_stream().ok())
+        .any(|stream| {
+            stream
+                .dict
+                .get(b"Width")
+                .and_then(lopdf::Object::as_i64)
+                .ok()
+                == Some(3400)
+        }));
     assert_eq!(fs::read(&source).unwrap(), bytes);
 }
 
@@ -690,50 +825,103 @@ fn feature_cutout_keeps_paper_opaque_and_reopens_with_recolor_source() {
     let mut engine = PdfEngine::new(native_pdfium());
     let document = engine.open_document(input.to_str().unwrap(), None).unwrap();
     let page = plan(&document, 0);
-    let ellipse = (0..64).map(|index| {
-        let angle = index as f32 * std::f32::consts::TAU / 64.0;
-        ImagePoint { x: 0.704 + 0.15 * angle.cos(), y: 0.29 + 0.14 * angle.sin() }
-    }).collect::<Vec<_>>();
-    let original_asset = engine.edit_feature(&FeatureRequest::Extract { page: page.clone(), region: ellipse.clone() }).unwrap();
+    let ellipse = (0..64)
+        .map(|index| {
+            let angle = index as f32 * std::f32::consts::TAU / 64.0;
+            ImagePoint {
+                x: 0.704 + 0.15 * angle.cos(),
+                y: 0.29 + 0.14 * angle.sin(),
+            }
+        })
+        .collect::<Vec<_>>();
+    let original_asset = engine
+        .edit_feature(&FeatureRequest::Extract {
+            page: page.clone(),
+            region: ellipse.clone(),
+        })
+        .unwrap();
     let pixel_data = |asset: &ImageAssetInfo| {
-        let data = base64::engine::general_purpose::STANDARD.decode(asset.data_url.split_once(',').unwrap().1).unwrap();
-        image::load_from_memory_with_format(&data, ImageFormat::Png).unwrap().into_rgba8()
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(asset.data_url.split_once(',').unwrap().1)
+            .unwrap();
+        image::load_from_memory_with_format(&data, ImageFormat::Png)
+            .unwrap()
+            .into_rgba8()
     };
     let source_pixels = pixel_data(&original_asset);
     assert_eq!(source_pixels.get_pixel(0, 0).0[3], 0);
     let (w, h) = source_pixels.dimensions();
     assert_eq!(source_pixels.get_pixel(w / 2, h * 4 / 5).0, [255; 4]);
     assert_eq!(source_pixels.get_pixel(w / 2, h / 3).0, [0, 0, 255, 255]);
-    let tinted = engine.edit_feature(&FeatureRequest::Tint { asset_id: original_asset.id.clone(), color: "#aa2010".into() }).unwrap();
+    let tinted = engine
+        .edit_feature(&FeatureRequest::Tint {
+            asset_id: original_asset.id.clone(),
+            color: "#aa2010".into(),
+        })
+        .unwrap();
     let tint_pixels = pixel_data(&tinted);
     assert_eq!(tint_pixels.get_pixel(w / 2, h * 4 / 5).0, [255; 4]);
     let colored = tint_pixels.get_pixel(w / 2, h / 3).0;
     assert!(colored[0] > colored[1] * 2 && colored[3] == 255);
 
-    let generated = engine.generate_pages(&GeneratePages::CutFeature { page, region: ellipse }).unwrap();
+    let generated = engine
+        .generate_pages(&GeneratePages::CutFeature {
+            page,
+            region: ellipse,
+        })
+        .unwrap();
     let clean = plan(&generated, 0);
     let cut = pixels(engine.render_page(&clean, 800).unwrap());
-    assert_eq!(cut.get_pixel((cut.width() as f32 * 0.704) as u32, (cut.height() as f32 * 0.283) as u32).0, [255; 4]);
+    assert_eq!(
+        cut.get_pixel(
+            (cut.width() as f32 * 0.704) as u32,
+            (cut.height() as f32 * 0.283) as u32
+        )
+        .0,
+        [255; 4]
+    );
     let inspected = engine.inspect_page_content(&clean).unwrap();
-    assert!(inspected.objects.iter().any(|item| item.text.as_deref() == Some("KeepText") && item.editable));
+    assert!(inspected
+        .objects
+        .iter()
+        .any(|item| item.text.as_deref() == Some("KeepText") && item.editable));
 
     let workspace = json!({"id":"feature","documentId":generated.id,"pageIndex":0,"rotation":0,
         "width":generated.pages[0].width,"height":generated.pages[0].height,"sourceName":"feature.pdf",
         "overlays":[{"id":"cutout","assetId":tinted.id,"featureSource":{"assetId":original_asset.id},
             "x":0.12,"y":0.10,"width":0.25,"height":0.20,"opacity":1,"rotation":90}]});
     let path = directory.path().join("portable.jvp");
-    engine.save_editable_project(path.to_str().unwrap(), vec![workspace], "Feature cut").unwrap();
-    let loaded = engine.load_editable_project(path.to_str().unwrap()).unwrap();
+    engine
+        .save_editable_project(path.to_str().unwrap(), vec![workspace], "Feature cut")
+        .unwrap();
+    let loaded = engine
+        .load_editable_project(path.to_str().unwrap())
+        .unwrap();
     let mut workspace = loaded["workspace"][0].clone();
-    let original_id = workspace["overlays"][0]["featureSource"]["assetId"].as_str().unwrap().to_owned();
+    let original_id = workspace["overlays"][0]["featureSource"]["assetId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert_ne!(original_id, original_asset.id);
-    assert_eq!(pixel_data(&engine.get_image_asset(&original_id).unwrap()), source_pixels);
-    let next = engine.edit_feature(&FeatureRequest::Tint { asset_id: original_id, color: "#008844".into() }).unwrap();
+    assert_eq!(
+        pixel_data(&engine.get_image_asset(&original_id).unwrap()),
+        source_pixels
+    );
+    let next = engine
+        .edit_feature(&FeatureRequest::Tint {
+            asset_id: original_id,
+            color: "#008844".into(),
+        })
+        .unwrap();
     workspace["overlays"][0]["assetId"] = json!(next.id);
     workspace["overlays"][0]["x"] = json!(0.72);
     workspace["overlays"][0]["rotation"] = json!(180);
-    engine.save_editable_project(path.to_str().unwrap(), vec![workspace], "Feature cut").unwrap();
-    let reopened = engine.load_editable_project(path.to_str().unwrap()).unwrap();
+    engine
+        .save_editable_project(path.to_str().unwrap(), vec![workspace], "Feature cut")
+        .unwrap();
+    let reopened = engine
+        .load_editable_project(path.to_str().unwrap())
+        .unwrap();
     assert_eq!(reopened["workspace"][0]["overlays"][0]["x"], json!(0.72));
     assert_eq!(reopened["workspace"][0]["overlays"][0]["rotation"], 180);
     assert_eq!(fs::read(&input).unwrap(), original);

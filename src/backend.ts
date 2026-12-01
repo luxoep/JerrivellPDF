@@ -6,8 +6,10 @@ export const isDesktop = () => '__TAURI_INTERNALS__' in window;
 
 type QueuedCall = {
   priority: number;
+  generation: number;
   work?: RenderWork;
   run: () => Promise<void>;
+  cancel: () => void;
 };
 // A disposed view releases only its own lease. Another live viewer/thumbnail
 // sharing the same request must still receive the native result.
@@ -26,9 +28,21 @@ async function drainQueue() {
   if (active) return;
   active = true;
   while (queue.length) {
-    queue.sort((a, b) => (b.work?.priority ?? b.priority) - (a.work?.priority ?? a.priority));
-    const next = queue.shift()!;
-    await next.run();
+    let retained = 0, first = -1, highest = -Infinity;
+    // Drop obsolete work together, then dispatch the earliest live request
+    // at the highest priority. Shared visible requests can be promoted while queued.
+    for (const call of queue) {
+      if (call.generation !== requestGeneration || call.work && !isNeeded(call.work)) {
+        if (call.generation === requestGeneration && call.work) skippedRenders++;
+        call.cancel();
+        continue;
+      }
+      const priority = call.work?.priority ?? call.priority;
+      if (first === -1 || priority > highest) { first = retained; highest = priority; }
+      queue[retained++] = call;
+    }
+    queue.length = retained;
+    if (first !== -1) await queue.splice(first, 1)[0].run();
   }
   active = false;
 }
@@ -38,10 +52,13 @@ function enqueue<T>(command: string, args: Record<string, unknown> | undefined, 
   return new Promise<T>((resolve, reject) => {
     queue.push({
       priority,
+      generation,
       work,
+      cancel: () => {
+        if (work) work.aborted = true;
+        reject(new Error(cancelledRequest));
+      },
       run: async () => {
-        if (generation !== requestGeneration) { reject(new Error(cancelledRequest)); return; }
-        if (work && !isNeeded(work)) { work.aborted = true; skippedRenders++; reject(new Error(cancelledRequest)); return; }
         try {
           if (work) nativeRenders++;
           const value = await invoke<T>(command, args);

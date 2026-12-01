@@ -97,6 +97,9 @@ export function translate(zh: string, en?: string): string {
   if ((m = zh.match(/^(.+)_第(\d+)页\.png$/))) return `${m[1]}_page-${m[2]}.png`;
   if (zh.startsWith('SESSION_INVALIDATED:')) return 'The PDF session is no longer available. Reopen the document.';
   if (zh.startsWith('PASSWORD_REQUIRED:')) return 'This PDF requires the correct opening password.';
+  if (zh.startsWith('PRINT_DUPLEX_UNSUPPORTED:')) return 'The selected printer has not reported automatic duplex support. Choose single-sided printing or a duplex-capable printer. No print job was created.';
+  if (zh.startsWith('PRINT_DUPLEX_REJECTED:')) return 'The printer driver did not accept the selected sides or binding setting. Change the setting and try again. No print job was created.';
+  if (zh.startsWith('PRINT_DUPLEX_MIXED_ORIENTATION:')) return 'Double-sided printing needs one paper orientation. Choose Portrait or Landscape for mixed pages, or use single-sided printing. No print job was created.';
   // Preserve engine-provided diagnostic details rather than guessing at their meaning.
   return zh;
 }
