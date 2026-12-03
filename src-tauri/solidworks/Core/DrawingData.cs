@@ -102,7 +102,7 @@ public sealed record DrawingSheet(
     double Height,
     IReadOnlyList<PaperBox> Occupied);
 
-public sealed record ViewReference(string Sheet, string View, string ModelPath, string Configuration, SourceStamp? Stamp = null);
+public sealed record ViewReference(string Sheet, string View, string ModelPath, string Configuration);
 
 public sealed record DrawingSnapshot(
     string Path,

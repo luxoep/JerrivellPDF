@@ -49,24 +49,16 @@ internal static partial class DrawingReader
                 var view = views[i];
                 string viewName = i == 0 ? sheetName : view.GetName2().Trim();
                 var bounds = ViewBounds(view, width, height, i == 0);
-                bool referenceUnavailable = false;
                 if (i > 0)
                 {
-                    string storedReference = view.GetReferencedModelName() ?? "";
-                    string resolvedReference = (view.ReferencedDocument as IModelDoc2)?.GetPathName() ?? "";
-                    referenceUnavailable = resolvedReference.Length == 0 && storedReference.Length > 0;
-                    SourceStamp? referenceStamp = null;
-                    if (resolvedReference.Length > 0)
-                    {
-                        LocalDrawing.RequireAvailable(resolvedReference);
-                        referenceStamp = SourceStamp.Read(resolvedReference);
-                    }
-                    references.Add(new ViewReference(sheetName, viewName, resolvedReference, view.ReferencedConfiguration ?? "", referenceStamp));
-                    if (referenceUnavailable)
-                        warnings.Add($"{sheetName} / {viewName} 的参考模型未解析。");
+                    // This name is embedded in the drawing. Never resolve the
+                    // pointer or use the name to look up a file on disk.
+                    string modelName = Path.GetFileName(view.GetReferencedModelName()) ?? "";
+                    if (modelName.Length != 0)
+                        references.Add(new ViewReference(sheetName, viewName, modelName, view.ReferencedConfiguration ?? ""));
                 }
 
-                var scope = new ReadScope(sheetName, viewName, bounds, unit, referenceUnavailable);
+                var scope = new ReadScope(sheetName, viewName, bounds, unit);
                 for (IDisplayDimension? dim = view.GetFirstDisplayDimension5(); dim is not null; dim = dim.GetNext5())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -114,7 +106,7 @@ internal static partial class DrawingReader
                         CollectGeometry(annotation, width, height, occupied);
                     }
                 }
-                if (collectGeometry && i > 0 && !referenceUnavailable)
+                if (collectGeometry && i > 0)
                     CollectViewEdges(view, width, height, occupied);
 
                 void ReadMark(Func<DrawingMark?> read, MarkKind kind, string name)
@@ -145,7 +137,7 @@ internal static partial class DrawingReader
         if (sheets.Count == 0)
             throw new InvalidOperationException("工程图没有可读取的图纸页。");
         if (marks.Count == 0)
-            warnings.Add($"{Path.GetFileName(path)} 中未读到可比较的原生标注。");
+            warnings.Add($"《{Path.GetFileName(path)}》未读到已保存的原生标注。请确认工程图已保存详图数据。");
 
         return new DrawingSnapshot(path, unit, stamp, sheets, references, marks, warnings);
     }
@@ -180,7 +172,7 @@ internal static partial class DrawingReader
             _ => "尺寸"
         };
 
-        string? reason = AnnotationIssue(scope, annotation);
+        string? reason = AnnotationIssue(annotation);
         var layout = tolerance switch
         {
             swTolType_e.swTolLIMIT => MarkLayout.Limits,
@@ -205,6 +197,8 @@ internal static partial class DrawingReader
 
         if (display.GetOverride() || !display.ShowDimensionValue)
             reason ??= "尺寸值被覆盖或隐藏。";
+        if (typed is null)
+            reason ??= "图纸未保存可读取的尺寸或公差类型，需要复核。";
         if (!angular && !display.GetUseDocUnits() && UnitFromCode(display.GetUnits()) != scope.Unit)
             reason ??= "标注使用了与图纸不同的单位。";
         if (angular && UnsupportedAngleUnits().IsMatch(visible))
@@ -248,7 +242,7 @@ internal static partial class DrawingReader
         string displayed = DisplayText(data);
         var anchor = Position(annotation);
         var bounds = TextBounds(data);
-        var annotationIssue = AnnotationIssue(scope, annotation);
+        var annotationIssue = AnnotationIssue(annotation);
         var fieldsByFrame = new List<Measurement>();
         var signatures = new List<string>();
         var formatted = new List<string>();
@@ -341,7 +335,7 @@ internal static partial class DrawingReader
         if (fields.Count == 0) reason ??= "粗糙度符号未读到 Ra 数值。";
         string signature = $"{symbol.GetSymbol()}|{symbol.GetSymbolAllAround()}|{symbol.GetSymbolSurfaceTexture()}";
         return scope.Parsed(new ParsedDrawingText(MarkKind.Roughness, signature, fields, reason),
-            "粗糙度 Ra", "", "SURFACE", displayed, Position(annotation), AnnotationIssue(scope, annotation),
+            "粗糙度 Ra", "", "SURFACE", displayed, Position(annotation), AnnotationIssue(annotation),
             TextBounds(annotation?.GetDisplayData() as IDisplayData));
     }
 
@@ -364,7 +358,7 @@ internal static partial class DrawingReader
         }
         if (parsed is null) return null;
         return scope.Parsed(parsed, TextMarkName(parsed.Kind), "", "NOTE", text, Position(annotation),
-            AnnotationIssue(scope, annotation), TextBounds(data));
+            AnnotationIssue(annotation), TextBounds(data));
     }
 
     private static IEnumerable<DrawingMark> ReadTable(ReadScope scope, ITableAnnotation table, List<PaperBox> occupied,
@@ -435,7 +429,7 @@ internal static partial class DrawingReader
                     var center = new PaperPoint((cellLeft + cellRight) / 2, (cellBottom + cellTop) / 2);
                     string identity = tableName.Length == 0 ? "" : $"{tableName}|{row}|{column}";
                     yield return scope.Parsed(parsed, TextMarkName(parsed.Kind), identity, featureType, text, center,
-                        AnnotationIssue(scope, annotation), bounds);
+                        AnnotationIssue(annotation), bounds);
                 }
                 cellLeft = cellRight;
             }
@@ -454,9 +448,8 @@ internal static partial class DrawingReader
         _ => "混排文字"
     };
 
-    private static string? AnnotationIssue(ReadScope scope, IAnnotation? annotation) =>
-        annotation?.IsDangling() == true ? "标注已悬空。" :
-        scope.ReferenceUnavailable ? "所在视图的参考模型未解析。" : null;
+    private static string? AnnotationIssue(IAnnotation? annotation) =>
+        annotation?.IsDangling() == true ? "标注已悬空。" : null;
 
     private static List<DisplayNumber> Numbers(string text)
     {
@@ -594,6 +587,7 @@ internal static partial class DrawingReader
     {
         try
         {
+            // In Detailing mode these are the drawing's saved display polylines.
             if (view.ModelToViewTransform?.ArrayData is not double[] { Length: >= 13 } matrix) return;
             _ = view.GetPolylines7(1, out object geometry);
             if (geometry is not double[] lines) return;
@@ -641,7 +635,7 @@ internal static partial class DrawingReader
         bool Inside(PaperPoint point) => point.X >= 0 && point.X <= width && point.Y >= 0 && point.Y <= height;
     }
 
-    private sealed record ReadScope(string Sheet, string View, PaperBox Bounds, DrawingUnit Unit, bool ReferenceUnavailable)
+    private sealed record ReadScope(string Sheet, string View, PaperBox Bounds, DrawingUnit Unit)
     {
         public DrawingMark Parsed(ParsedDrawingText parsed, string name, string identity, string featureType,
             string text, PaperPoint? anchor, string? reason, PaperBox? textBounds) =>

@@ -17,7 +17,7 @@ internal static class NativePdfExporter
     private static readonly Regex NoteTokens = new(@"\s+|[0-9A-Za-z+.\-−–/µ°²]+|.", RegexOptions.CultureInvariant);
 
     public static PdfResult Export(ValidationReport report, string destination, PdfContent content,
-        IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
+        IProgress<OperationProgress>? progress, CancellationToken cancellationToken, bool english)
     {
         destination = Path.GetFullPath(destination);
         if (!Path.GetExtension(destination).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
@@ -38,27 +38,23 @@ internal static class NativePdfExporter
         progress?.Report(new OperationProgress("创建公制工程图校审副本", 12));
         File.Copy(report.Target.Path, work.Drawing, overwrite: false);
         File.SetAttributes(work.Drawing, FileAttributes.Normal);
+        if (SourceStamp.Read(report.Target.Path) != report.Target.Stamp)
+            throw new InvalidOperationException("工程图在验证后已修改，请重新验证再导出。");
         cancellationToken.ThrowIfCancellationRequested();
 
         (int Inline, int Unplaced, int LegendSheets) annotations;
         int sheetCount;
-        using (var lease = session.OpenDrawing(work.Drawing, writable: true,
-                   referenceFolder: Path.GetDirectoryName(report.Target.Path)))
+        using (var lease = session.OpenDrawing(work.Drawing, writable: true))
         {
             var model = lease.Model;
             var drawing = (IDrawingDoc)model;
             session.Activate(model);
-            VerifyReferences(drawing, report.Target);
-            var layers = CreateLayers(model);
+            if (!SheetNames(drawing).SequenceEqual(report.Target.Sheets.Select(sheet => sheet.Name), StringComparer.Ordinal))
+                throw new InvalidOperationException("校审副本的图纸页与原图不同。");
+            var layers = CreateLayers(model, english);
             progress?.Report(new OperationProgress("在公制工程图上布置旁注与图例", 32));
-            annotations = Annotate(model, drawing, report, content, layers, cancellationToken);
+            annotations = Annotate(model, drawing, report, content, layers, english, cancellationToken);
 
-            cancellationToken.ThrowIfCancellationRequested();
-            progress?.Report(new OperationProgress("保存带原生旁注的校审副本", 68));
-            model.ClearSelection2(true);
-            int saveError = 0, saveWarning = 0;
-            if (!model.Save3((int)swSaveAsOptions_e.swSaveAsOptions_Silent, ref saveError, ref saveWarning) || saveError != 0)
-                throw new InvalidOperationException($"未能保存校审副本（错误 {saveError}，警告 {saveWarning}）。");
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report(new OperationProgress("SOLIDWORKS 正在导出 PDF", 82));
             sheetCount = ExportDrawing(session, drawing, model, work.Pdf);
@@ -71,7 +67,7 @@ internal static class NativePdfExporter
     }
 
     private static (int Inline, int Unplaced, int LegendSheets) Annotate(IModelDoc2 model, IDrawingDoc drawing,
-        ValidationReport report, PdfContent content, Layers layers, CancellationToken cancellationToken)
+        ValidationReport report, PdfContent content, Layers layers, bool english, CancellationToken cancellationToken)
     {
         var selected = report.Rows
             .Where(row => content == PdfContent.All || row.Status != CheckStatus.Passed).ToArray();
@@ -92,10 +88,10 @@ internal static class NativePdfExporter
             foreach (var row in bySheet[sheet.Name])
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (WriteInline(model, row, row.Target!, sheet, occupied, nearbyText, layers.For(row.Status)))
+                if (WriteInline(model, row, row.Target!, sheet, occupied, nearbyText, layers.For(row.Status), english))
                     inline++;
             }
-            if (WriteLegend(model, sheet, occupied, layers, content, cancellationToken))
+            if (WriteLegend(model, sheet, occupied, layers, content, english, cancellationToken))
                 legendSheets++;
         }
 
@@ -103,12 +99,14 @@ internal static class NativePdfExporter
     }
 
     private static bool WriteInline(IModelDoc2 model, ValidationRow row, DrawingMark mark, DrawingSheet sheet,
-        List<PaperBox> occupied, IEnumerable<DrawingMark> nearbyText, string layer)
+        List<PaperBox> occupied, IEnumerable<DrawingMark> nearbyText, string layer, bool english)
     {
         bool hasReason = row.Status != CheckStatus.Passed;
-        string reason = string.Join(" ", row.Reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        string rawReason = english ? global::CadLocalization.Evidence(row.Reason) : row.Reason;
+        string status = english ? global::CadLocalization.Status(row.Status) : row.StatusLabel;
+        string reason = string.Join(" ", rawReason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .TrimEnd('。', '.').Replace('<', '〈').Replace('>', '〉');
-        string text = hasReason ? $"{row.StatusLabel} · {reason}" : row.StatusLabel;
+        string text = hasReason ? $"{status} · {reason}" : status;
         var layouts = hasReason
             ? NoteLayouts(text).Concat(NoteLayouts(reason)).ToArray()
             : [[text]];
@@ -256,7 +254,7 @@ internal static class NativePdfExporter
     }
 
     private static bool WriteLegend(IModelDoc2 model, DrawingSheet sheet, List<PaperBox> occupied,
-        Layers layers, PdfContent content, CancellationToken cancellationToken)
+        Layers layers, PdfContent content, bool english, CancellationToken cancellationToken)
     {
         const double height = 0.0028;
         const double margin = 0.018;
@@ -265,11 +263,11 @@ internal static class NativePdfExporter
         const double padding = 0.0012;
         var items = new List<(string Text, string Layer)>
         {
-            ("校审说明", layers.Legend),
-            ("红色 差异", layers.Difference),
-            ("橙色 待确认", layers.Review)
+            (english ? "Review legend" : "校审说明", layers.Legend),
+            (english ? "Red: Difference" : "红色 差异", layers.Difference),
+            (english ? "Orange: Needs review" : "橙色 待确认", layers.Review)
         };
-        if (content == PdfContent.All) items.Add(("蓝色 通过", layers.Passed));
+        if (content == PdfContent.All) items.Add((english ? "Blue: Passed" : "蓝色 通过", layers.Passed));
         double width = items.Sum(item => NoteWidth(item.Text, height)) + gap * (items.Count - 1);
         double boxHeight = height * 1.35;
         for (double y = sheet.Height - margin - padding; y >= margin + padding + boxHeight; y -= step)
@@ -300,12 +298,14 @@ internal static class NativePdfExporter
         box.Left >= margin && box.Right <= sheet.Width - margin &&
         box.Bottom >= margin && box.Top <= sheet.Height - margin && !occupied.Any(box.Intersects);
 
-    private static Layers CreateLayers(IModelDoc2 model)
+    private static Layers CreateLayers(IModelDoc2 model, bool english)
     {
         var manager = model.GetLayerManager() as ILayerMgr
             ?? throw new InvalidOperationException("工程图没有可用的图层管理器。");
-        return new Layers(Create("校审-通过", 29, 100, 174), Create("校审-差异", 176, 38, 59),
-            Create("校审-待确认", 168, 85, 10), Create("校审-说明", 58, 69, 82));
+        return new Layers(Create(english ? "Review-Passed" : "校审-通过", 29, 100, 174),
+            Create(english ? "Review-Difference" : "校审-差异", 176, 38, 59),
+            Create(english ? "Review-Needs-review" : "校审-待确认", 168, 85, 10),
+            Create(english ? "Review-Legend" : "校审-说明", 58, 69, 82));
 
         string Create(string name, int red, int green, int blue)
         {
@@ -313,7 +313,7 @@ internal static class NativePdfExporter
             for (int suffix = 2; manager.GetLayer(unique) is ILayer; suffix++)
                 unique = $"{name}-{suffix}";
             int color = red | (green << 8) | (blue << 16);
-            manager.AddLayer(unique, "ConversionMaster 校审旁注", color,
+            manager.AddLayer(unique, english ? "Jerrivell PDF review note" : "Jerrivell PDF 校审旁注", color,
                 (int)swLineStyles_e.swLineCONTINUOUS, (int)swLineWeights_e.swLW_THIN);
             var layer = manager.GetLayer(unique) as ILayer
                 ?? throw new InvalidOperationException("无法创建校审图层。");
@@ -343,32 +343,6 @@ internal static class NativePdfExporter
 
     private static string[] SheetNames(IDrawingDoc drawing) =>
         ((Array)drawing.GetSheetNames()).OfType<string>().ToArray();
-
-    private static void VerifyReferences(IDrawingDoc drawing, DrawingSnapshot snapshot)
-    {
-        var expected = snapshot.References.Where(item => !string.IsNullOrWhiteSpace(item.ModelPath))
-            .ToDictionary(item => (item.Sheet, item.View));
-        if (drawing.GetViews() is not Array groups)
-            throw new InvalidOperationException("无法核对校审副本的视图引用。");
-
-        foreach (var group in groups.OfType<Array>())
-        {
-            var views = group.OfType<IView>().ToArray();
-            if (views.Length == 0) continue;
-            string sheet = views[0].GetName2().Trim();
-            foreach (var view in views.Skip(1))
-            {
-                var key = (sheet, view.GetName2().Trim());
-                if (!expected.Remove(key, out var reference)) continue;
-                var candidatePath = (view.ReferencedDocument as IModelDoc2)?.GetPathName();
-                if (!SolidWorksSession.SamePath(candidatePath, reference.ModelPath) ||
-                    (view.ReferencedConfiguration ?? "") != reference.Configuration)
-                    throw new InvalidOperationException($"校审副本的模型引用与原图不同（{key.Item1} / {key.Item2}）。");
-            }
-        }
-        if (expected.Count > 0)
-            throw new InvalidOperationException("校审副本缺少原图的一部分视图。");
-    }
 
     private static int ExportDrawing(SolidWorksSession session, IDrawingDoc drawing, IModelDoc2 model, string path)
     {
@@ -416,7 +390,7 @@ internal static class NativePdfExporter
 
         public ReviewFiles()
         {
-            _folder = Path.Combine(Path.GetTempPath(), "ConversionMaster-" + Guid.NewGuid().ToString("N"));
+            _folder = Path.Combine(Path.GetTempPath(), "JerrivellReview-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_folder);
             Drawing = Path.Combine(_folder, Path.GetFileName(_folder) + ".SLDDRW");
             Pdf = Path.Combine(_folder, "review.pdf");

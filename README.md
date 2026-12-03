@@ -7,7 +7,7 @@ A local, open-source Windows workspace for PDF editing and SOLIDWORKS drawing re
 
 ## English
 
-### SOLIDWORKS drawing review in 0.16.2
+### SOLIDWORKS drawing review in 0.16.2A1
 
 Open **Drawing Review** and select an inch drawing and a metric drawing. The workspace reads the native `.SLDDRW` files using licensed SOLIDWORKS 2026. Review the measured evidence and export annotations on the metric drawing's original PDF pages. [Drawing review guide](docs/SOLIDWORKS.md)
 
@@ -54,7 +54,7 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 
 一个面向 PDF 文档和 SOLIDWORKS 工程图的 Windows 开源工作台。PDF 阅读、编辑、打印及工程图单位核对都在本机执行。
 
-### 0.16.2 SOLIDWORKS 图纸核对
+### 0.16.2A1 SOLIDWORKS 图纸核对
 
 打开「图纸核对」，选择英制和公制的两份 `.SLDDRW`。工作区使用本机已授权的 SOLIDWORKS 2026 读取标注，按已确认的规则核对，并在公制图原页导出标注 PDF。[图纸核对说明](docs/SOLIDWORKS.md)
 

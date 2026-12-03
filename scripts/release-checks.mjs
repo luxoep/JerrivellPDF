@@ -6,7 +6,12 @@ import { resolve, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-export const version = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version;
+const packageInfo = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+export const version = packageInfo.version;
+const alpha = /^([0-9]+\.[0-9]+\.[0-9]+)-a\.([1-9][0-9]*)$/.exec(version);
+if (alpha && packageInfo.releaseLabel !== `${alpha[1]}A${alpha[2]}`) {
+  throw new Error('The A-series release label must match the package version.');
+}
 export const executable = join(root, 'src-tauri/target/release/jerrivell-pdf.exe');
 export const library = join(root, 'src-tauri/resources/pdfium/bin/pdfium.dll');
 export const installer = join(root, `src-tauri/target/release/bundle/nsis/Jerrivell PDF_${version}_x64-setup.exe`);
@@ -48,7 +53,7 @@ export async function frontendChecks() {
   await run(process.execPath, ['tests/drawing-compare.mjs']);
   const names = ['compare-phase-two', 'frontend-queue', 'frontend-pages-i18n', 'local-font-canvas', 'overlay-geometry',
     'original-content', 'pdf-stamp-editor', 'pdf-fragments', 'precise-editor', 'printing', 'text-selection', 'reader-experience',
-    'stamp-library', 'document-tools', 'live-preview', 'workbench-experience', 'multi-region', 'image-edit-geometry', 'performance', 'preview-zoom', 'preview-raster', 'overlay-text', 'overlay-text-editor', 'text-frame', 'number-draft', 'compact-text', 'mark-paths', 'editable-overlays', 'page-rotation-editable', 'editable-project', 'project-app', 'close-document', 'windows-ui'];
+    'stamp-library', 'document-tools', 'live-preview', 'workbench-experience', 'multi-region', 'image-edit-geometry', 'performance', 'preview-zoom', 'preview-raster', 'overlay-text', 'overlay-text-editor', 'text-frame', 'number-draft', 'compact-text', 'mark-paths', 'editable-overlays', 'page-rotation-editable', 'editable-project', 'project-app', 'close-document', 'windows-ui', 'solidworks-localization'];
   for (const name of names) await run(process.execPath, [`tests/${name}.mjs`]);
   return ['drawing-compare', ...names];
 }

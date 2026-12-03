@@ -26,8 +26,9 @@ public sealed class VerificationService : IDisposable
     }
 
     public Task<PdfResult> ExportPdfAsync(ValidationReport report, string destination, PdfContent content,
-        IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default) =>
-        _worker.RunAsync(() => NativePdfExporter.Export(report, destination, content, progress, cancellationToken), cancellationToken);
+        IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default, bool english = false) =>
+        _worker.RunAsync(() => NativePdfExporter.Export(report, destination, content, progress, cancellationToken, english),
+            cancellationToken);
 
     private static (DrawingSnapshot, string) Read(string path, bool collectGeometry,
         IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
@@ -66,7 +67,7 @@ internal static class LocalDrawing
         var root = Path.GetPathRoot(path);
         if (root is not { Length: 3 } || root[1] != ':' || path[root.Length..].Contains(':') ||
             new DriveInfo(root).DriveType != DriveType.Fixed)
-            throw new InvalidOperationException("请选择本机固定磁盘上的工程图、模型引用或 PDF 文件。");
+            throw new InvalidOperationException("请选择本机固定磁盘上的工程图或 PDF 文件。");
         foreach (var variable in new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" })
         {
             var folder = System.Environment.GetEnvironmentVariable(variable);
@@ -74,7 +75,7 @@ internal static class LocalDrawing
             var sync = Path.TrimEndingDirectorySeparator(folder);
             if (path.Equals(sync, StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith(sync + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("请选择同步目录以外的本机工程图、模型引用或 PDF 文件。");
+                throw new InvalidOperationException("请选择同步目录以外的本机工程图或 PDF 文件。");
         }
         const FileAttributes unavailable = FileAttributes.Offline | FileAttributes.ReparsePoint | RecallOnOpen | RecallOnDataAccess;
         var current = root;

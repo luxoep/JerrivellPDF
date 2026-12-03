@@ -54,6 +54,7 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
     private void Receive(string line)
     {
         JsonElement? id = null;
+        bool english = false;
         try
         {
             if (line.Length > MaxRequestLength) throw new InvalidDataException("SOLIDWORKS 请求过大。");
@@ -65,13 +66,14 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
                 requestId.ValueKind is not (JsonValueKind.String or JsonValueKind.Number))
                 throw new InvalidDataException("SOLIDWORKS 请求编号无效。");
             id = requestId.Clone();
-            var command = Required(request, "command");
             var args = request.TryGetProperty("args", out var value) ? value.Clone() : default;
+            english = WantsEnglish(args);
+            var command = Required(request, "command");
             switch (command)
             {
                 case "validate":
                 case "export":
-                    Start(id.Value, command, args);
+                    Start(id.Value, command, args, english);
                     break;
                 case "cancel":
                     Send(new { id, result = new { accepted = Cancel(Required(args, "jobId")) } });
@@ -86,11 +88,11 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or InvalidOperationException)
         {
-            Send(new { id, error = error.Message });
+            Send(new { id, error = english ? CadLocalization.Error(error) : error.Message });
         }
     }
 
-    private void Start(JsonElement id, string command, JsonElement args)
+    private void Start(JsonElement id, string command, JsonElement args, bool english)
     {
         lock (_state)
         {
@@ -99,11 +101,11 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
             var job = new Job(Required(args, "jobId"));
             var report = _latest;
             _active = job;
-            job.Completion = Task.Run(() => ExecuteAsync(job, id, command, args, report));
+            job.Completion = Task.Run(() => ExecuteAsync(job, id, command, args, report, english));
         }
     }
 
-    private async Task ExecuteAsync(Job job, JsonElement id, string command, JsonElement args, ValidationReport? cached)
+    private async Task ExecuteAsync(Job job, JsonElement id, string command, JsonElement args, ValidationReport? cached, bool english)
     {
         object? reply = null;
         string? failure = null;
@@ -113,7 +115,13 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
             var token = job.Cancellation.Token;
             var progress = new DirectProgress(item => Send(new
             {
-                progress = new { jobId = job.Id, message = item.Message, percent = item.Percent },
+                progress = new
+                {
+                    jobId = job.Id,
+                    message = item.Message,
+                    messageEn = CadLocalization.Progress(item.Message, command == "export"),
+                    percent = item.Percent,
+                },
             }));
             token.ThrowIfCancellationRequested();
             if (command == "validate")
@@ -136,7 +144,7 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
                     "all" => PdfContent.All,
                     _ => throw new InvalidDataException("PDF 导出范围无效。"),
                 };
-                reply = await _service.ExportPdfAsync(cached, Required(args, "path"), scope, progress, token);
+                reply = await _service.ExportPdfAsync(cached, Required(args, "path"), scope, progress, token, english);
             }
         }
         catch (OperationCanceledException) when (job.Cancellation.IsCancellationRequested)
@@ -145,7 +153,7 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
         }
         catch (Exception error)
         {
-            failure = error.Message;
+            failure = english ? CadLocalization.Error(error) : error.Message;
         }
 
         lock (_state)
@@ -207,6 +215,10 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
         return text;
     }
 
+    private static bool WantsEnglish(JsonElement args) => args.ValueKind == JsonValueKind.Object &&
+        args.TryGetProperty("language", out var language) && language.ValueKind == JsonValueKind.String &&
+        language.GetString() == "en-US";
+
     private static object ReportResult(ValidationReport report) => new
     {
         report.SolidWorksVersion,
@@ -230,6 +242,18 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
             row.Exact,
             row.Reason,
             row.MatchBasis,
+            english = new
+            {
+                name = CadLocalization.Name(row),
+                statusLabel = CadLocalization.Status(row.Status),
+                sourceLabel = CadLocalization.DrawingLabel(row.Source),
+                targetLabel = CadLocalization.DrawingLabel(row.Target),
+                expectedLabel = CadLocalization.Values(row.ExpectedLabel),
+                expected = CadLocalization.Values(row.Expected),
+                exact = CadLocalization.Values(row.Exact),
+                reason = CadLocalization.Evidence(row.Reason),
+                matchBasis = CadLocalization.Evidence(row.MatchBasis),
+            },
             targetAnchor = row.Target?.Anchor is { } anchor ? new { anchor.X, anchor.Y, sheet = row.Target.Sheet } : null,
         }),
     };
@@ -244,6 +268,7 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
             reference.Sheet, reference.View, reference.ModelPath, reference.Configuration,
         }),
         snapshot.Warnings,
+        warningsEn = snapshot.Warnings.Select(CadLocalization.Warning),
     };
 
     public void Dispose() => _service?.Dispose();

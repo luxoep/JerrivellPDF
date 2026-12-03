@@ -44,7 +44,7 @@ export function WindowsSettingsDialog({ onClose, onShortcuts }: { onClose: () =>
       <button className="icon-button modal-close" aria-label={t('关闭设置', 'Close settings')} onClick={onClose} disabled={!!working}><X size={18}/></button>
       <div className="modal-symbol"><Settings2 size={25}/></div>
       <h2 id="windows-settings-title">{t('应用设置', 'App settings')}</h2>
-      <p className="modal-description">Jerrivell PDF {packageInfo.version} · {t('Windows 集成与常用操作', 'Windows integration and everyday shortcuts')}</p>
+      <p className="modal-description">Jerrivell PDF {packageInfo.releaseLabel ?? packageInfo.version} · {t('Windows 集成与常用操作', 'Windows integration and everyday shortcuts')}</p>
       <div className="settings-section">
         <h3><FileCheck2 size={18}/>{t('默认 PDF 应用', 'Default PDF app')}</h3>
         <p>{t('打开 Windows 默认应用设置，在 .pdf 的打开方式中选择 Jerrivell PDF。默认关联由 Windows 确认。', 'Open Windows default app settings and choose Jerrivell PDF for .pdf files. Windows confirms the association.')}</p>
