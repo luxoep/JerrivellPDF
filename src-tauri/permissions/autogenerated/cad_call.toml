@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cad-call"
+description = "Enables the cad_call command without any pre-configured scope."
+commands.allow = ["cad_call"]
+
+[[permission]]
+identifier = "deny-cad-call"
+description = "Denies the cad_call command without any pre-configured scope."
+commands.deny = ["cad_call"]

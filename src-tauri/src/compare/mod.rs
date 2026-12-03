@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-mod client;
+mod cad_client;
 mod difference;
 mod engine;
 #[cfg(test)]
@@ -14,7 +14,7 @@ mod tests;
 mod types;
 mod worker;
 
-use client::Client;
+use cad_client::Client;
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -23,16 +23,16 @@ use std::{
         Arc, Mutex,
     },
 };
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 pub struct Backend {
     client: Arc<Mutex<Client>>,
     guard: Arc<AtomicBool>,
 }
 impl Backend {
-    pub fn new(path: PathBuf) -> Self {
+    pub fn new(solidworks_worker: PathBuf) -> Self {
         Self {
-            client: Arc::new(Mutex::new(Client::new(path))),
+            client: Arc::new(Mutex::new(Client::new(solidworks_worker))),
             guard: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -66,8 +66,9 @@ fn safe_navigation(url: &tauri::Url) -> bool {
 }
 
 #[tauri::command]
-pub async fn compare_call(
+pub async fn cad_call(
     window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
     state: State<'_, Backend>,
     command: String,
     args: Value,
@@ -76,23 +77,44 @@ pub async fn compare_call(
     if !state.guard.load(Ordering::Acquire) {
         return Err("外部资源阻断尚未就绪，暂不读取图纸。请关闭对比窗口后重试。".into());
     }
-    if ![
-        "open",
-        "open_project",
-        "save_project",
-        "clear",
-        "preview",
-        "page_preview",
-        "text_assist",
-        "start",
-        "cancel",
-        "export",
-        "export_batch",
-        "status",
-    ]
-    .contains(&command.as_str())
-    {
-        return Err("无效的对比命令。".into());
+    if command == "open_export" {
+        let path = args
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or("缺少 PDF 路径。")?;
+        if !state
+            .client
+            .lock()
+            .map_err(|_| "校审状态不可用。")?
+            .owns_export(path)
+        {
+            return Err("只能打开本次校审导出的 PDF。".into());
+        }
+        let files = crate::startup::pdf_paths([std::ffi::OsString::new(), path.into()]);
+        if files.is_empty() {
+            return Err("导出的 PDF 已移动或无法打开。".into());
+        }
+        let main = match app.get_webview_window("main") {
+            Some(window) => window,
+            None => {
+                let window =
+                    tauri::WebviewWindowBuilder::from_config(&app, &app.config().app.windows[0])
+                        .and_then(|builder| builder.build())
+                        .map_err(|_| "无法重新打开 PDF 主窗口。")?;
+                #[cfg(windows)]
+                crate::window_style::match_app_titlebar(&window);
+                window
+            }
+        };
+        app.state::<crate::startup::OpenRequests>().append(files);
+        let _ = main.show();
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+        let _ = app.emit_to("main", crate::startup::OPEN_FILES_EVENT, ());
+        return Ok(Value::Null);
+    }
+    if !["validate", "export", "cancel", "clear"].contains(&command.as_str()) {
+        return Err("无效的 SOLIDWORKS 校审命令。".into());
     }
     let client = state.client.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -100,34 +122,21 @@ pub async fn compare_call(
             .lock()
             .map_err(|_| "对比进程状态异常。")?
             .send(command, args)?;
-        Client::wait(rx)
+        rx.recv()
+            .map_err(|_| "SOLIDWORKS 校审进程已结束。".to_owned())?
     })
     .await
     .map_err(|_| "对比请求未完成。".to_owned())?
 }
 #[tauri::command]
-pub fn compare_poll(
-    window: tauri::WebviewWindow,
-    state: State<'_, Backend>,
-) -> Result<Value, String> {
+pub fn cad_poll(window: tauri::WebviewWindow, state: State<'_, Backend>) -> Result<Value, String> {
     compare_window(&window)?;
-    let c = state.client.lock().map_err(|_| "对比状态不可用。")?;
-    let progress = c.progress.lock().map_err(|_| "对比状态不可用。")?.clone();
+    let progress = state
+        .client
+        .lock()
+        .map_err(|_| "校审状态不可用。")?
+        .progress();
     Ok(json!({"guardReady":state.guard.load(Ordering::Acquire),"progress":progress}))
-}
-#[tauri::command]
-pub async fn compare_reset(
-    window: tauri::WebviewWindow,
-    state: State<'_, Backend>,
-) -> Result<(), String> {
-    compare_window(&window)?;
-    let client = state.client.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        client.lock().map_err(|_| "对比状态不可用。")?.reset();
-        Ok(())
-    })
-    .await
-    .map_err(|_| "无法停止对比进程。".to_owned())?
 }
 #[tauri::command]
 pub fn compare_close(window: tauri::WebviewWindow) -> Result<(), String> {
@@ -169,7 +178,7 @@ pub async fn open_compare_workspace(
         .map_err(|_| "无法准备对比界面目录。")?
         .join("compare-webview");
     let window=tauri::WebviewWindowBuilder::new(&app,"compare",tauri::WebviewUrl::App(url.into()))
-        .title("Jerrivell PDF · 图纸对比").inner_size(1480.0,940.0).min_inner_size(1100.0,740.0).center()
+        .title(if language == "en-US" { "Jerrivell PDF · SOLIDWORKS Drawing Review" } else { "Jerrivell PDF · SOLIDWORKS 图纸核对" }).inner_size(1480.0,940.0).min_inner_size(1000.0,680.0).center()
         .data_directory(data_dir).incognito(true).on_navigation(safe_navigation)
         .additional_browser_args("--disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-pings --disable-features=MediaRouter,OptimizationHints")
         .build().map_err(|_|"无法打开独立对比窗口。")?;

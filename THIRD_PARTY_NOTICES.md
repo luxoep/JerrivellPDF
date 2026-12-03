@@ -24,6 +24,7 @@ Jerrivell PDF 0.8.0 起，Jerry 有权许可的自有代码、文档与原创合
 | sha2 0.11.1 | [RustCrypto/hashes](https://github.com/RustCrypto/hashes) | MIT OR Apache-2.0；在本机计算图纸内容指纹，沿用已锁定并纳入现有 Windows 依赖闭包的版本；原文位于 `licenses/rust/sha2-0.11.1/` |
 | windows 0.62.2 | [microsoft/windows-rs](https://github.com/microsoft/windows-rs) | MIT OR Apache-2.0；复用已锁定的 Windows API 绑定，为独立对比进程设置 Job Object 限额；不重新许可 Windows 系统组件 |
 | webview2-com 0.39.1 | [wravery/webview2-rs](https://github.com/wravery/webview2-rs) | MIT；复用已锁定的 COM 绑定，阻断对比 WebView 的外部资源；WebView2 系统运行时仍采用微软平台条款 |
+| .NET 10 Runtime 和 Windows Desktop Runtime | [dotnet/runtime](https://github.com/dotnet/runtime) 和 [dotnet/winforms](https://github.com/dotnet/winforms) | 核对进程随附 x64 运行时。NuGet 运行时包的许可证和第三方声明保存在安装目录的 `solidworks/`，实际版本见 `Jerrivell.SolidWorks.deps.json`。 |
 | PDFium 151.0.7881.0 | [Chromium PDFium](https://pdfium.googlesource.com/pdfium/) | 实际构建的 `pdfium/licenses/pdfium.txt` 保存 PDFium BSD-style 与 Apache-2.0 原文；组成部分分别保留 |
 | lopdf 0.46.0 | [J-F-Liu/lopdf](https://github.com/J-F-Liu/lopdf) | MIT；仅用于本软件自己生成的文字行内容流字距写入，关闭默认功能，保留 `licenses/rust/lopdf-0.46.0/` 原文 |
 | flate2 1.1.10 | [rust-lang/flate2-rs](https://github.com/rust-lang/flate2-rs) | MIT OR Apache-2.0；纯 Rust 解压后端，有限额地读取自生成内容流；原文保留 |

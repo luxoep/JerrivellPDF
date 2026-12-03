@@ -2,9 +2,8 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "open_compare_workspace",
-            "compare_call",
-            "compare_poll",
-            "compare_reset",
+            "cad_call",
+            "cad_poll",
             "compare_close",
             "get_startup_files",
             "drain_open_requests",

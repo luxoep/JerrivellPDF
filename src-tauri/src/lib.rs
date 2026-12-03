@@ -536,7 +536,20 @@ pub fn run() {
             };
             #[cfg(not(debug_assertions))]
             let library_path = resource;
-            app.manage(compare::Backend::new(library_path.clone()));
+            let packaged_worker = app
+                .path()
+                .resource_dir()?
+                .join("solidworks/Jerrivell.SolidWorks.exe");
+            #[cfg(debug_assertions)]
+            let solidworks_worker = if packaged_worker.is_file() {
+                packaged_worker
+            } else {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("resources/solidworks/Jerrivell.SolidWorks.exe")
+            };
+            #[cfg(not(debug_assertions))]
+            let solidworks_worker = packaged_worker;
+            app.manage(compare::Backend::new(solidworks_worker));
             app.manage(Backend(Arc::new(Mutex::new(worker::WorkerClient::new(
                 library_path,
             )))));
@@ -556,9 +569,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             compare::open_compare_workspace,
-            compare::compare_call,
-            compare::compare_poll,
-            compare::compare_reset,
+            compare::cad_call,
+            compare::cad_poll,
             compare::compare_close,
             get_startup_files,
             drain_open_requests,

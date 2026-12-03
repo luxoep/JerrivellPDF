@@ -15,6 +15,7 @@
 | MSVC C++ 和 Windows SDK | 通过 Visual Studio 或 Build Tools 安装「使用 C++ 的桌面开发」，包含 x64 编译器、链接器和 Windows SDK。 |
 | WebView2 Evergreen Runtime x64 | 运行桌面界面。系统缺少时需单独安装。 |
 | PDFium Windows x64 | 准备脚本取得固定的 `chromium/7881` 运行库，并检查 SHA-256。 |
+| .NET 10 SDK 和 SOLIDWORKS 2026 Interop | 构建图纸核对进程。厂商库在自定义安装目录时，将 `SOLIDWORKS_API_DIR` 指向本机的 `api/redist`。 |
 | Python 3.11 或更高版本 | 维护时用于许可收集和发布归档。 |
 
 ## 准备源码和依赖
@@ -37,12 +38,13 @@ npm 和 Cargo 使用仓库中的锁文件。PDFium 准备脚本核对归档，�
 ## 启动桌面开发版
 
 ```powershell
+npm.cmd run build:solidworks
 npm.cmd run tauri dev
 ```
 
 Tauri 在 `127.0.0.1:1420` 启动 Vite、编译 Rust 并打开桌面窗口。停止开发会话前先保存工作，再按 `Ctrl+C`。
 
-只需检查网页排版时，可运行 `npm.cmd run dev`。原生 PDF 操作和 Windows 对话框需要桌面应用。测试时请使用原创合成 PDF 或获准使用的样本。
+只需检查网页排版时，可运行 `npm.cmd run dev`。原生操作和 Windows 对话框需要桌面应用。测试时请使用合成文件或获准使用的样本。[图纸核对](SOLIDWORKS.md)
 
 ## 检查与打包安装程序
 

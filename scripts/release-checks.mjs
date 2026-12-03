@@ -21,14 +21,15 @@ export async function sourceDigest() {
     'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/tauri.conf.json', 'src-tauri/windows-hooks.nsh'];
   async function walk(folder) {
     for (const entry of await readdir(join(root, folder), { withFileTypes: true })) {
-      if (entry.name === '__pycache__' || entry.name.endsWith('.pyc')) continue;
+      if (entry.name === '__pycache__' || entry.name.endsWith('.pyc') ||
+          (folder === 'src-tauri/solidworks' && ['bin', 'obj'].includes(entry.name))) continue;
       const path = `${folder}/${entry.name}`;
       if (entry.isDirectory()) await walk(path);
       else if (entry.isFile()) files.push(path);
       else throw new Error(`Unexpected release input: ${path}`);
     }
   }
-  for (const folder of ['src', 'src-tauri/src', 'src-tauri/permissions', 'src-tauri/capabilities', 'src-tauri/icons',
+  for (const folder of ['src', 'src-tauri/src', 'src-tauri/solidworks', 'src-tauri/permissions', 'src-tauri/capabilities', 'src-tauri/icons',
     'src-tauri/resources/pdfium', 'licenses', 'tests', 'scripts', 'fixtures', 'tools']) await walk(folder);
   const hash = createHash('sha256');
   for (const path of files.sort()) hash.update(`${path}\0${await digest(join(root, path))}\n`);

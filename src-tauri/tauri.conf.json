@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Jerrivell PDF",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "identifier": "local.rivuleaf.pdf",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build && npm run build:solidworks",
     "frontendDist": "../dist"
   },
   "app": {
@@ -40,6 +40,7 @@
     "licenseFile": "../LICENSE",
     "resources": {
       "resources/pdfium/": "pdfium/",
+      "resources/solidworks/": "solidworks/",
       "../LICENSE": "legal/LICENSE",
       "../THIRD_PARTY_NOTICES.md": "legal/THIRD_PARTY_NOTICES.md",
       "../licenses/": "legal/licenses/",

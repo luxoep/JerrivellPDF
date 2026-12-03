@@ -15,6 +15,7 @@ The desktop build targets **Windows x64**. Run the commands below from the repos
 | MSVC C++ and Windows SDK | Install **Desktop development with C++** through Visual Studio or Build Tools, including x64 compiler, linker and Windows SDK. |
 | WebView2 Evergreen Runtime x64 | Runs the desktop interface. Install it separately if missing. |
 | PDFium for Windows x64 | The setup script prepares the pinned `chromium/7881` runtime and verifies its SHA-256. |
+| .NET 10 SDK and SOLIDWORKS 2026 interop | Build the bundled CAD worker. Set `SOLIDWORKS_API_DIR` to the local `api/redist` directory if needed. |
 | Python 3.11 or later | Used by maintainers for licensing and release archives. |
 
 ## Prepare the checkout
@@ -37,12 +38,13 @@ The release license check reads Cargo's dependency graph offline. Fetch the depe
 ## Run the desktop app during development
 
 ```powershell
+npm.cmd run build:solidworks
 npm.cmd run tauri dev
 ```
 
 Tauri starts Vite on `127.0.0.1:1420`, compiles Rust and opens the desktop window. Save your work before stopping the development session with `Ctrl+C`.
 
-Run `npm.cmd run dev` to inspect the web layout alone. Native PDF operations and Windows dialogs require the desktop app. Use original synthetic PDFs or samples you have permission to use for testing.
+Run `npm.cmd run dev` to inspect the web layout alone. Native operations and file dialogs require the desktop app. Use synthetic or authorized samples. [SOLIDWORKS drawing review](SOLIDWORKS.md)
 
 ## Build and check the installer
 

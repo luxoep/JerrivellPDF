@@ -9,9 +9,8 @@
     "core:event:allow-unlisten",
     "dialog:allow-open",
     "dialog:allow-save",
-    "allow-compare-call",
-    "allow-compare-poll",
-    "allow-compare-reset",
+    "allow-cad-call",
+    "allow-cad-poll",
     "allow-compare-close"
   ]
 }

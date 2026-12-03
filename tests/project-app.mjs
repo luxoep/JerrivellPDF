@@ -160,7 +160,7 @@ async function fixture({ prepare, generate, feature, search } = {}) {
 // PDF worker request, reset the editor or change its unsaved page plan.
 {
   const ui=await fixture();await ui.open();await ui.edit();const snapshot=clone(ui.pages());
-  ui.button('Compare').props.onClick();await ui.settle();
+  ui.button('Drawing Review').props.onClick();await ui.settle();
   assert.equal(ui.directCalls.length,1);assert.equal(ui.directCalls[0].command,'open_compare_workspace');
   assert.equal(ui.counts('open_compare_workspace'),0);assert.deepEqual(clone(ui.pages()),snapshot);
   assert.equal(ui.isDirty(),true);assert.equal(ui.resets,0);ui.cleanup();

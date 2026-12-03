@@ -1,11 +1,15 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # Jerrivell PDF
 
-A local, open-source Windows PDF workspace for everyday documents and mechanical drawings. Read, edit, print and compare PDFs on your device.
+A local, open-source Windows workspace for PDF editing and SOLIDWORKS drawing review. Read, edit and print PDFs, and check the unit conversion between two native `.SLDDRW` files.
 
 [English](#english) · [简体中文](#简体中文) · [Latest release / 最新版](https://github.com/luxoep/JerrivellPDF/releases/latest)
 
 ## English
+
+### SOLIDWORKS drawing review in 0.16.2
+
+Open **Drawing Review** and select an inch drawing and a metric drawing. The workspace reads the native `.SLDDRW` files using licensed SOLIDWORKS 2026. Review the measured evidence and export annotations on the metric drawing's original PDF pages. [Drawing review guide](docs/SOLIDWORKS.md)
 
 ### What's new in 0.16.1
 
@@ -30,9 +34,9 @@ A local, open-source Windows PDF workspace for everyday documents and mechanical
 | Organize and print | Rearrange, rotate, insert, merge, split or crop pages. Add page numbers or watermarks, review export details, and choose paper, color, DPI and print sides. |
 | Edit and reuse | Add text, images, marks and stamps. Edit supported original text and images. Select a drawing feature with a closed curve and reuse it in another PDF. |
 | Place a signature | Draw, type or import a visual signature. Placement records the device's date, time and UTC offset. |
-| Compare drawings | Open the separate comparison workspace, pair A/B pages, review highlighted differences, and export PNG or CSV reports. |
+| Review SOLIDWORKS drawings | Compare an inch and a metric `.SLDDRW` and export a marked PDF with the confirmed unit-conversion rules. |
 
-Use **Save project** for an editable `.jvp` and **Save copy** for a PDF to share. Use `.jvcmp` to resume drawing review with the original source PDFs.
+Use **Save project** for an editable `.jvp` and **Save copy** for a PDF to share.
 
 Search works on readable text layers. OCR is planned. Curve cuts and erasure can leave source data in the PDF. The time on a visual signature comes from the device clock. Drawing differences are visual review aids.
 
@@ -48,7 +52,11 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 
 ## 简体中文
 
-一个面向日常文档和机械图纸的 Windows 开源 PDF 工作台。阅读、编辑、打印和图纸对比都在本机执行。
+一个面向 PDF 文档和 SOLIDWORKS 工程图的 Windows 开源工作台。PDF 阅读、编辑、打印及工程图单位核对都在本机执行。
+
+### 0.16.2 SOLIDWORKS 图纸核对
+
+打开「图纸核对」，选择英制和公制的两份 `.SLDDRW`。工作区使用本机已授权的 SOLIDWORKS 2026 读取标注，按已确认的规则核对，并在公制图原页导出标注 PDF。[图纸核对说明](docs/SOLIDWORKS.md)
 
 ### 0.16.1 更新
 
@@ -73,9 +81,9 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 | 整理与打印 | 调整页序、旋转、插入、合并、拆分和裁剪。添加页码或水印，检查导出内容，选择纸张、颜色、DPI 和单双面。 |
 | 编辑与复用 | 新增文字、图片、标记和图章。修改受支持的原文字与图片，用闭合曲线提取图纸特征，在其他 PDF 复用。 |
 | 制作签名 | 手写、键入或导入可视签名。放置时记录本机日期、时间和 UTC 偏移。 |
-| 图纸对比 | 在独立工作区配对 A/B 页面，查看高亮差异，导出 PNG 或 CSV 报告。 |
+| SOLIDWORKS 图纸核对 | 原生读取英制和公制 `.SLDDRW`，按已确认的规则核对并导出公制标注 PDF。 |
 
-用「保存项目」生成可继续编辑的 `.jvp`，用「保存副本」生成可分发的 PDF。保存 `.jvcmp` 可配合原始 PDF 继续图纸复核。
+用「保存项目」生成可继续编辑的 `.jvp`，用「保存副本」生成可分发的 PDF。
 
 查找依赖已有文字层，离线 OCR 在规划中。曲线剪切和局部擦除可能保留底层数据。签名旁的时间来自本机时钟。图纸差异供人工复核。
 

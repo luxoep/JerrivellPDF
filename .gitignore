@@ -4,6 +4,10 @@
 /src-tauri/gen/
 /src-tauri/resources/pdfium/
 /src-tauri/resources/downloads/
+/src-tauri/resources/solidworks/*
+!/src-tauri/resources/solidworks/.gitkeep
+/src-tauri/solidworks/bin/
+/src-tauri/solidworks/obj/
 *.log
 *.local
 .DS_Store
