@@ -13,6 +13,120 @@ fn reference(info: &DocumentInfo, index: u32, turn: u16) -> PageRef {
 }
 
 #[test]
+fn native_text_edits_preserve_cmyk_and_special_colors() {
+    use lopdf::{dictionary, Dictionary, Document, Object, Stream};
+
+    let _serial = NATIVE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let mut engine = PdfEngine::new(native_pdfium());
+    let temp = tempfile::tempdir().unwrap();
+    let source_path = temp.path().join("print-colors.pdf");
+    let mut pdf = Document::with_version("1.7");
+    let pages = pdf.new_object_id();
+    let font = pdf.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+    });
+    let content = pdf.add_object(Stream::new(
+        Dictionary::new(),
+        b"0 0 0 0 k 0 0 300 400 re f
+          q /Palette cs 1 scn 0 320 300 80 re f Q
+          1 1 1 rg BT /F1 22 Tf 25 351 Td (Fixture title) Tj ET
+          0 0 0 1 K 2 w 10 100 m 290 100 l S
+          0 0 0 1 k BT /F1 22 Tf 25 200 Td (Fixture body) Tj ET"
+            .to_vec(),
+    ));
+    let page_id = pdf.add_object(dictionary! {
+        "Type" => "Page", "Parent" => pages, "MediaBox" => vec![0.into(), 0.into(), 300.into(), 400.into()],
+        "Resources" => dictionary! {
+            "Font" => dictionary! { "F1" => font },
+            "ColorSpace" => dictionary! {
+                "Palette" => vec!["Indexed".into(), "DeviceRGB".into(), 1.into(), Object::string_literal(vec![255, 255, 255, 140, 210, 94])],
+            },
+        },
+        "Contents" => content,
+    });
+    pdf.objects.insert(
+        pages,
+        dictionary! { "Type" => "Pages", "Kids" => vec![Object::Reference(page_id)], "Count" => 1 }
+            .into(),
+    );
+    let catalog = pdf.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+    pdf.trailer.set("Root", catalog);
+    pdf.save(&source_path).unwrap();
+    let source_bytes = fs::read(&source_path).unwrap();
+    let source = engine
+        .open_document(source_path.to_str().unwrap(), None)
+        .unwrap();
+    let page = reference(&source, 0, 0);
+    let title = engine
+        .inspect_page_content(&page)
+        .unwrap()
+        .objects
+        .into_iter()
+        .find(|object| object.text.as_deref() == Some("Fixture title"))
+        .unwrap();
+    let baseline = engine.render_image(&page, 760).unwrap().to_rgb8();
+    let mut recolored = page.clone();
+    recolored.content_edits = serde_json::from_value(json!([{
+        "objectIndex": title.object_index, "fingerprint": title.fingerprint, "fillColor": "#ff1133",
+    }]))
+    .unwrap();
+    let recolored_raster = engine.render_image(&recolored, 760).unwrap().to_rgb8();
+    let request: LineEditRequest = serde_json::from_value(json!({
+        "page": page, "objects": [{"objectIndex": title.object_index, "fingerprint": title.fingerprint}],
+        "bounds": title.bounds, "text": "New title", "fontSize": 22, "color": "#ffffff",
+        "charSpacing": 0.7, "alignment": "left", "constrainWidth": false,
+    })).unwrap();
+    let preview = engine.preview_line_edit(&request).unwrap();
+    assert_eq!(preview["canApply"], true);
+    let preview_bytes = base64::engine::general_purpose::STANDARD
+        .decode(
+            preview["after"]["dataUrl"]
+                .as_str()
+                .unwrap()
+                .split_once(',')
+                .unwrap()
+                .1,
+        )
+        .unwrap();
+    let revised_raster = image::load_from_memory(&preview_bytes).unwrap().to_rgb8();
+    let revised = engine
+        .commit_line_preview(preview["token"].as_str().unwrap())
+        .unwrap();
+    for (name, plan, edited) in [
+        ("recolor.pdf", recolored, recolored_raster),
+        ("line.pdf", reference(&revised, 0, 0), revised_raster),
+    ] {
+        let path = temp.path().join(name);
+        engine
+            .save_document(path.to_str().unwrap(), &[plan])
+            .unwrap();
+        let saved = engine.open_document(path.to_str().unwrap(), None).unwrap();
+        assert_eq!(
+            edited,
+            engine
+                .render_image(&reference(&saved, 0, 0), 760)
+                .unwrap()
+                .to_rgb8()
+        );
+        for y in 0..edited.height() {
+            assert_eq!(edited.get_pixel(40, y), baseline.get_pixel(40, y));
+        }
+        assert_ne!(
+            edited, baseline,
+            "only unrelated page pixels should be preserved"
+        );
+        let saved_pdf = Document::load(path).unwrap();
+        let stream = saved_pdf.get_page_content(*saved_pdf.get_pages().get(&1).unwrap());
+        assert!(!stream
+            .windows(b"JerrivellPreserveColor".len())
+            .any(|bytes| bytes == b"JerrivellPreserveColor"));
+    }
+    assert_eq!(fs::read(source_path).unwrap(), source_bytes);
+}
+
+#[test]
 fn native_blank_images_crop_decorations_and_export_review() {
     let _serial = NATIVE_TEST_LOCK
         .lock()

@@ -685,13 +685,16 @@ fn same_text_run(left: &PdfPageTextChar<'_>, right: &PdfPageTextChar<'_>) -> boo
 /// Only parse our own PDFium-generated one-page PDF. Change the final, newly
 /// appended text run through real PDF Tc operators; no glyph rasterization.
 fn with_last_text_spacing(
-    bytes: &[u8],
+    bytes: Vec<u8>,
     spacing: f32,
     size: f32,
     characters: usize,
 ) -> Result<Vec<u8>, String> {
+    if spacing == 0.0 {
+        return Ok(bytes);
+    }
     use lopdf::content::{Content, Operation};
-    let mut document = lopdf::Document::load_mem(bytes).map_err(pdf_error)?;
+    let mut document = lopdf::Document::load_mem(&bytes).map_err(pdf_error)?;
     let page = *document
         .get_pages()
         .get(&1)
@@ -980,9 +983,11 @@ impl<'a> PdfEngine<'a> {
             .filter_map(|object| object.text.as_deref())
             .collect::<Vec<_>>()
             .join("");
-        let mut output = self
+        let output = self
             .single_content_stream(self.prepare_document(std::slice::from_ref(&request.page))?)?;
+        let (mut output, colors) = self.prepare_content_colors(output)?;
         let mut page = output.pages().get(0).map_err(pdf_error)?;
+        page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
         let space = PageSpace::new(&page)?;
         let width = page.width().value;
         let height = page.height().value;
@@ -1077,10 +1082,14 @@ impl<'a> PdfEngine<'a> {
             .map_err(pdf_error)?;
         page.regenerate_content().map_err(pdf_error)?;
         drop(page);
+        let output = match colors {
+            Some(colors) => self.restore_content_colors(output, colors)?,
+            None => output,
+        };
         let bytes = self.document_bytes(&output, MAX_FILE_BYTES as usize)?;
         drop(output);
         let spaced = with_last_text_spacing(
-            &bytes,
+            bytes,
             request.char_spacing,
             request.font_size,
             request.text.chars().count(),
@@ -1089,7 +1098,9 @@ impl<'a> PdfEngine<'a> {
             .pdfium
             .load_pdf_from_byte_vec(spaced, None)
             .map_err(pdf_error)?;
+        let (document, colors) = self.prepare_content_colors(document)?;
         let mut page = document.pages().get(0).map_err(pdf_error)?;
+        page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
         let last = page.objects().len() as usize - 1;
         let mut object = page.objects().get(last).map_err(pdf_error)?;
         let space = PageSpace::new(&page)?;
@@ -1158,6 +1169,12 @@ impl<'a> PdfEngine<'a> {
         let overflow_page = !is_in_page(&actual) || decoration_overflow;
         let overflow_line = actual.width > target.width + 0.0005
             || (request.target_bounds.is_some() && actual.height > target.height + 0.0005);
+        drop(page);
+        let document = match colors {
+            Some(colors) => self.restore_content_colors(document, colors)?,
+            None => document,
+        };
+        let page = document.pages().get(0).map_err(pdf_error)?;
         let (rw, rh) = render_dimensions(page.width().value, page.height().value, 760, false)?;
         let after = page
             .render_with_config(
@@ -1210,6 +1227,26 @@ impl<'a> PdfEngine<'a> {
         } else {
             self.single_content_stream(output)
         }
+    }
+
+    pub(super) fn edited_content_page(
+        &self,
+        reference: &PageRef,
+    ) -> Result<(PdfDocument<'a>, bool), String> {
+        let document = self.copied_content_page(reference)?;
+        let (mut document, colors) = self.prepare_content_colors(document)?;
+        let Some(colors) = colors else {
+            return Ok((document, false));
+        };
+        let mut page = document.pages().get(0).map_err(pdf_error)?;
+        self.apply_content_edits(
+            &mut document,
+            &mut page,
+            reference,
+            &mut ContentFontCache::default(),
+        )?;
+        drop(page);
+        Ok((self.restore_content_colors(document, colors)?, true))
     }
 
     fn single_content_stream(&self, page: PdfDocument<'a>) -> Result<PdfDocument<'a>, String> {
@@ -1504,6 +1541,7 @@ impl<'a> PdfEngine<'a> {
         if reference.content_edits.len() > MAX_CONTENT_EDITS {
             return Err(invalid("每页最多修改 128 个原内容对象。"));
         }
+        page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
         validate_page_text_budget(page)?;
         let count = page.objects().len() as usize;
         let space = PageSpace::new(page)?;

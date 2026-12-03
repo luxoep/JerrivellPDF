@@ -592,11 +592,11 @@ impl<'a> PdfEngine<'a> {
         let editable = if reference.content_edits.is_empty() {
             None
         } else {
-            Some(self.copied_content_page(reference)?)
+            Some(self.edited_content_page(reference)?)
         };
         let (document, source_index) = editable.as_ref().map_or(
             (&source.document, reference.page_index as i32),
-            |document| (document, 0),
+            |(document, _)| (document, 0),
         );
         output
             .pages_mut()
@@ -606,7 +606,7 @@ impl<'a> PdfEngine<'a> {
         if editable.is_none() {
             let intrinsic = page.rotation().map_err(pdf_error)?.as_degrees() as u16;
             page.set_rotation(rotation(intrinsic + reference.rotation));
-        } else {
+        } else if editable.as_ref().is_some_and(|(_, applied)| !applied) {
             self.apply_content_edits(output, &mut page, reference, fonts)?;
         }
         if reference.overlays.is_empty() {
