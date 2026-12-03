@@ -5,6 +5,10 @@ A local, open-source Windows PDF workspace for everyday documents and mechanical
 
 [English](#english) · [简体中文](#简体中文) · [Latest release / 最新版](https://github.com/luxoep/JerrivellPDF/releases/latest)
 
+**SOLIDWORKS drawing review.** Verify inch-to-millimeter conversions between two native `.SLDDRW` drawings. [A-series installers for Windows x64](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review/installers)
+
+**SOLIDWORKS 图纸核对。** 核对两份原生 `.SLDDRW` 图纸的英寸转毫米结果。[Windows x64 A 系列安装包](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review/installers)
+
 ## English
 
 ### What's new in 0.16.1
