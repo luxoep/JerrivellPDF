@@ -3,15 +3,13 @@
 
 A local, open-source Windows PDF workspace for everyday documents and mechanical drawings. Read, edit, print and compare PDFs on your device.
 
-[English](#english) · [简体中文](#简体中文) · [Latest release / 最新版](https://github.com/luxoep/JerrivellPDF/releases/latest)
-
-**SOLIDWORKS drawing review.** Verify inch-to-millimeter conversions between two native `.SLDDRW` drawings. [A-series installers for Windows x64](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review/installers)
-
-**SOLIDWORKS 图纸核对。** 核对两份原生 `.SLDDRW` 图纸的英寸转毫米结果。[Windows x64 A 系列安装包](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review/installers)
+[English](#english) · [简体中文](#简体中文) · [Latest stable release / 最新稳定版](https://github.com/luxoep/JerrivellPDF/releases/latest)
 
 ## English
 
-### What's new in 0.16.1
+**Stable PDF workspace.** This is the `main` branch for PDF editing, printing and PDF drawing comparison. Native SOLIDWORKS drawing review is available in the A-series trial builds. [Development branches](docs/BRANCHES.md) · [SOLIDWORKS trial installers](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review/installers)
+
+### Published stable release 0.16.1
 
 - Selection outlines stay one CSS pixel wide at any supported zoom, including page crop and drawing comparison guides.
 - Selection outlines stay thin and consistent across zoom levels and portrait or landscape previews. Polygon vertices stay round and selected content remains clear.
@@ -19,6 +17,8 @@ A local, open-source Windows PDF workspace for everyday documents and mechanical
 - Moving the pointer off the image clears the eraser guide without a delayed frame bringing it back.
 
 [Release notes and downloads](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.1) · [Validation](docs/VALIDATION.md)
+
+The current `main` source can include fixes newer than the published installer. See the [source history](https://github.com/luxoep/JerrivellPDF/commits/main/).
 
 ### Download and open
 
@@ -54,7 +54,9 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 
 一个面向日常文档和机械图纸的 Windows 开源 PDF 工作台。阅读、编辑、打印和图纸对比都在本机执行。
 
-### 0.16.1 更新
+**稳定版 PDF 工作台。** `main` 维护 PDF 编辑、打印及 PDF 图纸对比。原生 SOLIDWORKS 图纸核对可通过 A 系列试用版体验。[分支维护说明](docs/BRANCHES.md#简体中文) · [SOLIDWORKS 试用安装包](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review/installers)
+
+### 已发布的稳定版 0.16.1
 
 - 选区边框固定为 1 CSS 像素，覆盖页面裁剪及图纸对比等工具。
 - 横纵预览和不同缩放下，选区轮廓保持细且一致；多边形顶点保持圆形，选中内容清晰可见。
@@ -62,6 +64,8 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 - 鼠标移出图像后及时清除橡皮擦引导圈，待执行帧不会让旧光标重新出现。
 
 [发布说明与下载](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.1) · [发布验证](docs/VALIDATION.zh-CN.md)
+
+当前 `main` 源码可能已包含安装包发布后的修复。[源码提交记录](https://github.com/luxoep/JerrivellPDF/commits/main/)
 
 ### 下载并打开
 

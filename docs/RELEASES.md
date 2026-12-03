@@ -5,7 +5,7 @@
 
 Get the Windows x64 installer, corresponding source and other release files from the release for your version. Each archived release retains the license it shipped with. [Latest release](https://github.com/luxoep/JerrivellPDF/releases/latest) · [How to verify a download](../PUBLICATION.md#english)
 
-Version 0.16.1 is being prepared for release. See [validation](VALIDATION.md) for final acceptance and asset status. The six previous release entries remain below.
+The latest published stable build is 0.16.1. See [validation](VALIDATION.md) for the published installer. SOLIDWORKS trial downloads and their branch are documented separately. [Development branches](BRANCHES.md)
 
 | Version | Downloads | License for the project's own code in this release |
 | --- | --- | --- |
