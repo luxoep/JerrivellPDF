@@ -244,10 +244,12 @@ export function OriginalContentEditor(props: OriginalContentEditorProps) {
         {!object.editable && <p className="oc-warning">{object.reason || t('此对象结构暂不支持直接编辑。', 'This object structure does not support direct editing.')}</p>}
         {object.deleted && <p className="oc-warning">{t('该对象已从当前页面移除，可使用下方按钮恢复。', 'This object is removed from the current page. Restore it below.')}</p>}
         {object.kind === 'text' && <div className="oc-text-fields" data-inline-text-edit onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) applyTextRef.current(); }}>
-          <label className="oc-field"><span>{t('文字内容（单行）', 'Text content (single line)')}</span><textarea value={draft.text} disabled={!canEdit} maxLength={2000} onCompositionStart={() => { composingText.current = true; }} onCompositionEnd={() => { composingText.current = false; }} onChange={event => editText({ text: event.target.value })}/></label>
-          <p className="oc-note oc-text-auto-note">{t('离开文字区自动应用，Esc 放弃修改。', 'Changes apply when you leave the text fields. Press Esc to discard.')}</p>
-          <button className="oc-action oc-copy" disabled={blocked} onClick={() => void copyText()}><Copy size={12}/>{t('复制文字', 'Copy text')}</button>
-          <details className="oc-original-text"><summary>{t('查看来源原文', 'View original source text')}</summary><p>{object.originalText ?? object.text ?? ''}</p></details>
+          <label className="oc-field"><span>{t('文字内容（单行）', 'Text content (single line)')}</span><textarea rows={2} aria-describedby="oc-text-auto-note" value={draft.text} disabled={!canEdit} maxLength={2000} onCompositionStart={() => { composingText.current = true; }} onCompositionEnd={() => { composingText.current = false; }} onChange={event => editText({ text: event.target.value })}/></label>
+          <p className="oc-note oc-text-note" id="oc-text-auto-note">{t('离开文字区自动应用，Esc 放弃修改。', 'Changes apply when you leave the text fields. Press Esc to discard.')}</p>
+          <div className="oc-text-actions">
+            <button type="button" className="oc-action oc-copy" disabled={blocked} onClick={() => void copyText()}><Copy size={12}/>{t('复制文字', 'Copy text')}</button>
+            <details className="oc-original-text"><summary>{t('查看来源原文', 'View original source text')}</summary><p>{object.originalText ?? object.text ?? ''}</p></details>
+          </div>
           <p className="oc-note">{t('当前 PDF 字体：', 'Current PDF font: ')}<b>{object.fontFamily || t('未知字体', 'Unknown font')}</b></p>
           <div className="oc-fields"><label className="oc-field"><span>{t('字号（PDF pt）', 'Font size (PDF pt)')}</span><input type="number" min="1" max="512" step="0.1" value={draft.fontSize} disabled={!canEdit} onChange={event => editText({ fontSize: event.target.value })}/></label><label className="oc-field"><span>{t('文字颜色', 'Text color')}</span><input type="color" value={draft.fillColor} disabled={!canEdit} onChange={event => editText({ fillColor: event.target.value })}/></label></div>
           <label className="oc-checkbox"><input type="checkbox" disabled={!canEdit} checked={draft.replaceFont} onChange={event => editText({ replaceFont: event.target.checked, fontChoiceChanged: true })}/>{t('更换为本机字体', 'Replace with an installed font')}</label>
