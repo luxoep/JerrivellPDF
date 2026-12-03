@@ -3,13 +3,17 @@
 
 A local, open-source Windows workspace for PDF editing and SOLIDWORKS drawing review. Read, edit and print PDFs, and check the unit conversion between two native `.SLDDRW` files.
 
-[English](#english) · [简体中文](#简体中文) · [Latest release / 最新版](https://github.com/luxoep/JerrivellPDF/releases/latest)
+[English](#english) · [简体中文](#简体中文) · [A-series installers / A 系列安装包](installers/) · [Stable release / 稳定版](https://github.com/luxoep/JerrivellPDF/releases/latest)
 
 ## English
 
-### SOLIDWORKS drawing review in 0.16.2A1
+### 0.16.2A2 · Original content editor
 
-Open **Drawing Review** and select an inch drawing and a metric drawing. The workspace reads the native `.SLDDRW` files using licensed SOLIDWORKS 2026. Review the measured evidence and export annotations on the metric drawing's original PDF pages. [Drawing review guide](docs/SOLIDWORKS.md)
+The **Edit original content** panel keeps the object controls within reach and gives the inspector a single scroll area. Text editing, font settings, image tools and position fields adapt to narrower panels and shorter windows. Source text remains available to inspect and copy.
+
+### 0.16.2A1 · SOLIDWORKS drawing review
+
+Open **Drawing Review** and select an inch and a metric `.SLDDRW`. Licensed SOLIDWORKS 2026 reads dimensions, annotations and tolerances saved in the drawings in read-only Detailing mode, without resolving linked parts or assemblies. Results, evidence and marked PDF legends are available in English and Simplified Chinese. The results table fills the available window, and evidence opens on demand. [Drawing review guide](docs/SOLIDWORKS.md)
 
 ### What's new in 0.16.1
 
@@ -23,7 +27,7 @@ Open **Drawing Review** and select an inch drawing and a metric drawing. The wor
 ### Download and open
 
 1. Install the [Microsoft Edge WebView2 Evergreen Runtime (x64)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) if it is missing. The installer expects the runtime to be present.
-2. Download and run the Windows x64 installer. Check its SHA-256 against the file on the release page. The installer is unsigned. [Download 0.16.1 for Windows x64](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe)
+2. Download and run the unsigned Windows x64 installer. The branch download page includes SHA-256 checksums for both A-series builds. [A-series installers](installers/) · [Download stable 0.16.1](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe)
 3. Open **Jerrivell PDF** from the Windows Start menu. The installed app runs independently of the development toolchain.
 
 ### Work with PDFs
@@ -54,9 +58,13 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 
 一个面向 PDF 文档和 SOLIDWORKS 工程图的 Windows 开源工作台。PDF 阅读、编辑、打印及工程图单位核对都在本机执行。
 
-### 0.16.2A1 SOLIDWORKS 图纸核对
+### 0.16.2A2 · 编辑原文
 
-打开「图纸核对」，选择英制和公制的两份 `.SLDDRW`。工作区使用本机已授权的 SOLIDWORKS 2026 读取标注，按已确认的规则核对，并在公制图原页导出标注 PDF。[图纸核对说明](docs/SOLIDWORKS.md)
+「编辑原文」面板将对象控件保留在易于操作的位置，属性区统一滚动。文字编辑、字体设置、图像工具和位置字段适配窄面板及较矮窗口，来源原文可展开查看和复制。
+
+### 0.16.2A1 · SOLIDWORKS 图纸核对
+
+打开「图纸核对」，选择英制和公制的两份 `.SLDDRW`。程序使用本机已授权的 SOLIDWORKS 2026，以只读详图模式读取图纸内保存的尺寸、标注和公差，无需解析关联零件或装配体。核对结果、判定依据及标注 PDF 图例支持中英文切换。结果表随窗口展开，依据面板按需打开。[图纸核对说明](docs/SOLIDWORKS.md)
 
 ### 0.16.1 更新
 
@@ -70,7 +78,7 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 ### 下载并打开
 
 1. 如本机缺少运行环境，先安装 [Microsoft Edge WebView2 Evergreen Runtime（x64）](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。安装器使用系统已有的运行环境。
-2. 下载并运行 Windows x64 安装包。可用发布页提供的 SHA-256 核对文件。安装包尚未签名。[下载 0.16.1 Windows x64 安装包](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe)
+2. 下载并运行未签名的 Windows x64 安装包。分支下载页提供两个 A 系列安装包的 SHA-256 校验值。[A 系列安装包](installers/) · [下载 0.16.1 稳定版](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe)
 3. 从 Windows 开始菜单打开 **Jerrivell PDF**。安装后的程序可独立运行，无需配置开发工具链。
 
 ### 常用操作

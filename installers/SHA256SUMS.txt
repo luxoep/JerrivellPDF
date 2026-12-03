@@ -1,0 +1,2 @@
+015907cd73b33f883e47e4dde87e62f1d558bca8eca157f9fd969aa4d325681b  Jerrivell PDF_0.16.2A2_x64-setup.exe
+0617dbda4343c39680da7b47658f0af9a18414d3d57ed42038e636f0f23522c4  Jerrivell PDF_0.16.2A1_x64-setup.exe
