@@ -1,18 +1,33 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
-# SOLIDWORKS 图纸核对 · Drawing review
+# SOLIDWORKS drawing review
+
+[简体中文](#简体中文) · [A-series installers](../installers/) · [Development branches](BRANCHES.md)
+
+## Check and export a drawing pair
+
+1. Open **Drawing Review**. Select or drag in a local inch source drawing and a metric target drawing, both saved as `.SLDDRW`.
+2. Select **Start validation**. The CAD worker uses your licensed installation of SOLIDWORKS 2026 to read saved sheets and annotations in read-only Detailing Mode. This workflow uses the drawing's saved evidence and does not require resolving the associated part and assembly models.
+3. Filter by annotation type or verdict. Open a result to see the observed labels, exact conversion, expected value, matching evidence and decision. Items with insufficient evidence require review.
+4. Export **Differences and review items** or **All annotations**. SOLIDWORKS adds notes and a legend to a temporary copy of the metric drawing and exports PDF in the original paper sizes and sheet order. Red marks indicate differences, orange marks need review and blue marks passed. The export result reports how many notes could not be placed. Choose a new filename, then open the marked PDF in Jerrivell PDF.
+
+The rules implemented in the A-series follow ConversionMaster 0.1.3. Dimensions and geometric tolerances use one fewer displayed decimal place than the inch annotation, and rounded integers may omit trailing zeros. Thread hole ranges round the lower limit up and the upper limit down. Angular values are retained, roughness uses eight Ra equivalence groups, pre- and post-plating annotations are checked separately, and mass and area follow the decimal places displayed on the metric drawing. Confirm questionable items against the drawing and applicable engineering rules.
+
+## Build and verify
+
+- A-series version names such as `0.16.2A1` and `0.16.2A2` use build versions `0.16.2-a.1` and `0.16.2-a.2`. The app and installer names use the public A-series label.
+- A full Windows package build uses the .NET 10 SDK and local SOLIDWORKS 2026 interop assemblies. Set `SOLIDWORKS_API_DIR` for a custom SOLIDWORKS installation. `npm.cmd run build:solidworks` publishes the self-contained CAD worker used by development builds. The installer includes this worker and its .NET runtime, while vendor interop assemblies load from the workstation's SOLIDWORKS installation. [Feature branch build guide](BUILDING.md)
+- PDF reading, editing and printing remain available on workstations without SOLIDWORKS. When reporting a CAD issue, record the A-series version, SOLIDWORKS version and operation. Share only synthetic or approved public files.
+
+## 简体中文
 
 从 Jerrivell PDF 左侧打开「图纸核对」，选择或拖入已保存到本机的英制原图和公制目标图。使用已授权的 SOLIDWORKS 2026 在出详图模式读取两份 `.SLDDRW` 中已保存的图页和标注。核对以图面证据为准，缺少关键证据的条目进入待确认。点击「开始验证」，按标注类型和结论筛选。选中条目可查看图面实标、精确换算、应为值、配对依据和判定原因。
 
-「差异及待确认」只导出需要处理的结果。「全部标注」同时标出通过项。SOLIDWORKS 在公制图临时副本上布置旁注和页内图例，再按原纸幅及页序生成 PDF。红色说明差异，橙色说明待确认，蓝色表示通过。导出结果会提示无法放置的旁注数。已存在的 PDF 保留原样，请选择新的文件名。可在 Jerrivell PDF 主窗口打开导出的核对结果。
+「差异及待确认」只导出需要处理的结果。「全部标注」同时标出通过项。SOLIDWORKS 在公制图临时副本上布置旁注和页内图例，再按原纸幅及页序生成 PDF。红色说明差异，橙色说明待确认，蓝色表示通过。导出结果会提示无法放置的旁注数。输出时请选择新的文件名。可在 Jerrivell PDF 主窗口打开导出的核对结果。
 
-已确认的规则沿用 ConversionMaster 0.1.3。尺寸及形位公差按英制实标精度减一位，圆整后的整数允许省略末尾零。螺纹孔区间下限进位、上限舍去。角度保留数值，粗糙度按八组 Ra 对照，镀前与镀后分别核对，重量和面积按公制实标的小数位校验。证据不全的标注进入待确认。
+已确认的规则沿用 ConversionMaster 0.1.3。尺寸及形位公差按英制实标精度减一位，圆整后的整数允许省略末尾零。螺纹孔区间下限进位、上限舍去。角度保留数值，粗糙度按八组 Ra 对照，镀前与镀后分别核对，重量和面积按公制实标的小数位校验。证据不足时进入待确认，请按原图及适用的工程规则复核。
 
-Open **Drawing Review** and select the inch and metric `.SLDDRW` files. The workspace uses a licensed local SOLIDWORKS 2026 installation to read saved sheets and annotations in Detailing Mode. Drawing evidence determines the result. Items with insufficient evidence require review. Review matches, expected conversions and reasons, then export differences and review items or export all results. The marked PDF uses the metric drawing's original sheets.
+### 构建和验证
 
-公开版本名从 `0.16.2A1` 开始递增为 `0.16.2A2` 等，构建工具分别使用兼容的 SemVer `0.16.2-a.1`、`0.16.2-a.2`。应用设置和分发文件名使用公开版本名。
-
-## 构建和验证 · Build and verify
-
-- Build the full Windows package with the .NET 10 SDK and the locally installed SOLIDWORKS 2026 interop assemblies. Set `SOLIDWORKS_API_DIR` for a custom vendor installation path.
-- `npm.cmd run build:solidworks` publishes the self-contained CAD worker used by development builds. The Windows installer includes this worker and its .NET runtime. The vendor interop assemblies load from the workstation's SOLIDWORKS installation.
-- PDF reading, editing and printing use the PDF engine and are available on workstations without SOLIDWORKS. The CAD worker starts when a drawing is checked.
+- 公开版本名从 `0.16.2A1` 开始递增为 `0.16.2A2` 等。构建工具分别使用兼容的 SemVer `0.16.2-a.1`、`0.16.2-a.2`。应用设置和分发文件名使用公开版本名。
+- 完整的 Windows 构建需要 .NET 10 SDK 和工作站的 SOLIDWORKS 2026 Interop 程序集。自定义安装可通过 `SOLIDWORKS_API_DIR` 指定。`npm.cmd run build:solidworks` 发布开发版使用的自包含 CAD 进程。安装包包含该进程及其 .NET 运行时，厂商 Interop 程序集从本机 SOLIDWORKS 安装目录载入。[分支构建指南](BUILDING.zh-CN.md)
+- 未安装 SOLIDWORKS 时仍可阅读、编辑和打印 PDF。报告核对问题时请注明 A 系列版本、SOLIDWORKS 版本和操作步骤，并使用合成文件或获准公开的样本。

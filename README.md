@@ -3,9 +3,11 @@
 
 A local, open-source Windows workspace for PDF editing and SOLIDWORKS drawing review. Read, edit and print PDFs, and check the unit conversion between two native `.SLDDRW` files.
 
-[English](#english) · [简体中文](#简体中文) · [A-series installers / A 系列安装包](installers/) · [Stable release / 稳定版](https://github.com/luxoep/JerrivellPDF/releases/latest)
+[English](#english) · [简体中文](#简体中文) · [A-series installers / A 系列安装包](installers/) · [Latest stable release / 最新稳定版](https://github.com/luxoep/JerrivellPDF/releases/latest)
 
 ## English
+
+**SOLIDWORKS trial branch.** A-series builds use the drawing review workspace for native `.SLDDRW` files. For the regular PDF-to-PDF comparison workspace and stable installers, use `main`. [Development branches](docs/BRANCHES.md)
 
 ### 0.16.2A2 · Original content editor
 
@@ -15,7 +17,7 @@ The **Edit original content** panel keeps the object controls within reach and g
 
 Open **Drawing Review** and select an inch and a metric `.SLDDRW`. Licensed SOLIDWORKS 2026 reads dimensions, annotations and tolerances saved in the drawings in read-only Detailing mode, without resolving linked parts or assemblies. Results, evidence and marked PDF legends are available in English and Simplified Chinese. The results table fills the available window, and evidence opens on demand. [Drawing review guide](docs/SOLIDWORKS.md)
 
-### What's new in 0.16.1
+### Stable PDF baseline 0.16.1
 
 - Selection outlines stay one CSS pixel wide at any supported zoom, including page crop and drawing comparison guides.
 - Selection outlines stay thin and consistent across zoom levels and portrait or landscape previews. Polygon vertices stay round and selected content remains clear.
@@ -47,7 +49,7 @@ Search works on readable text layers. OCR is planned. Curve cuts and erasure can
 ### Documentation
 
 - [Quick start](docs/QUICK_START.md) · [Build from source](docs/BUILDING.md) · [Roadmap](docs/ROADMAP.md)
-- [Release history](docs/RELEASES.md) · [0.16.1 release notes](docs/RELEASE_NOTES.md) · [Release validation](docs/VALIDATION.md)
+- [Stable release history](https://github.com/luxoep/JerrivellPDF/blob/main/docs/RELEASES.md) · [0.16.1 release notes](docs/RELEASE_NOTES.md) · [0.16.1 validation](docs/VALIDATION.md)
 - [Publication and asset provenance](PUBLICATION.md) · [Licenses and notices](THIRD_PARTY_NOTICES.md)
 
 The performance roadmap covers further reading improvements and optional GPU evaluation. [CPU and GPU acceleration plan](docs/ROADMAP.md#next-optimization--cpu-and-gpu-acceleration)
@@ -58,15 +60,17 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 
 一个面向 PDF 文档和 SOLIDWORKS 工程图的 Windows 开源工作台。PDF 阅读、编辑、打印及工程图单位核对都在本机执行。
 
+**SOLIDWORKS 试用分支。** A 系列在「图纸核对」工作区处理原生 `.SLDDRW`。常规 PDF 对 PDF 的对比工作区及稳定版安装包由 `main` 提供。[分支维护说明](docs/BRANCHES.md#简体中文)
+
 ### 0.16.2A2 · 编辑原文
 
 「编辑原文」面板将对象控件保留在易于操作的位置，属性区统一滚动。文字编辑、字体设置、图像工具和位置字段适配窄面板及较矮窗口，来源原文可展开查看和复制。
 
 ### 0.16.2A1 · SOLIDWORKS 图纸核对
 
-打开「图纸核对」，选择英制和公制的两份 `.SLDDRW`。程序使用本机已授权的 SOLIDWORKS 2026，以只读详图模式读取图纸内保存的尺寸、标注和公差，无需解析关联零件或装配体。核对结果、判定依据及标注 PDF 图例支持中英文切换。结果表随窗口展开，依据面板按需打开。[图纸核对说明](docs/SOLIDWORKS.md)
+打开「图纸核对」，选择英制和公制的两份 `.SLDDRW`。程序使用本机已授权的 SOLIDWORKS 2026，以只读详图模式读取图纸内保存的尺寸、标注和公差，无需解析关联零件或装配体。核对结果、判定依据及标注 PDF 图例支持中英文切换。结果表随窗口展开，依据面板按需打开。[图纸核对说明](docs/SOLIDWORKS.md#简体中文)
 
-### 0.16.1 更新
+### 稳定版基础功能 0.16.1
 
 - 选区边框固定为 1 CSS 像素，覆盖页面裁剪及图纸对比等工具。
 - 横纵预览和不同缩放下，选区轮廓保持细且一致；多边形顶点保持圆形，选中内容清晰可见。
@@ -98,7 +102,7 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 ### 文档入口
 
 - [快速开始](docs/QUICK_START.zh-CN.md) · [从源码构建](docs/BUILDING.zh-CN.md) · [路线图](docs/ROADMAP.zh-CN.md)
-- [版本索引](docs/RELEASES.zh-CN.md) · [0.16.1 发布说明](docs/RELEASE_NOTES.zh-CN.md) · [发布验证](docs/VALIDATION.zh-CN.md)
+- [稳定版索引](https://github.com/luxoep/JerrivellPDF/blob/main/docs/RELEASES.zh-CN.md) · [0.16.1 发布说明](docs/RELEASE_NOTES.zh-CN.md) · [0.16.1 发布验证](docs/VALIDATION.zh-CN.md)
 - [发布材料与来源](PUBLICATION.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 后续继续优化多文档阅读，并评估可选的 GPU 加速。[CPU 与 GPU 加速规划](docs/ROADMAP.zh-CN.md#下一步优化--cpu-与-gpu-加速)

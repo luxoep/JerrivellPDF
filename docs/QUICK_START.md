@@ -3,11 +3,11 @@
 
 [简体中文](QUICK_START.zh-CN.md) · [Home](../README.md)
 
-For Jerrivell PDF 0.16.1 on Windows x64. Document work runs locally after installation.
+For the SOLIDWORKS A-series Windows x64 builds. PDF work and drawing validation run locally after installation. [Development branches](BRANCHES.md)
 
 ## Install or upgrade
 
-1. Download the Windows x64 installer from GitHub and compare its SHA-256 with `SHA256SUMS.txt` on the release page. [0.16.1 installer](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe) · [All releases](https://github.com/luxoep/JerrivellPDF/releases)
+1. Download the A-series Windows x64 installer and compare its SHA-256 with `SHA256SUMS.txt` on the branch download page. [A-series installers](../installers/)
 2. Install the x64 Microsoft Edge WebView2 Evergreen Runtime separately if needed. For an offline PC, get Microsoft's standalone installer before transferring it to that PC. [WebView2 download](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
 3. Run the Jerrivell PDF installer and open **Jerrivell PDF** from the Start menu. Use the full installer on a new PC so it receives the matching PDFium runtime and license files.
 
@@ -28,9 +28,8 @@ Drag thumbnails to reorder pages. Use the page controls to rotate, delete, dupli
 | --- | --- |
 | Editable work, including source PDFs, page order, added text, marks and fragments | **Save project** or `Ctrl+Shift+S` creates a `.jvp`. Open it to continue editing. |
 | A PDF to read or share | **Save copy** or `Ctrl+S` opens the export review. Check page order and the warnings, then save the PDF. Added objects may be written as visual content. |
-| Review progress for one drawing page pair | **Save comparison project** creates a `.jvcmp`. Keep the A and B PDFs available so the app can verify them when reopening. |
 
-Save projects manually in 0.16.1. Automatic recovery is a planned improvement. [Roadmap](ROADMAP.md)
+Save projects manually. Automatic recovery is a planned improvement. [Roadmap](ROADMAP.md)
 
 ## Edit, mark and sign
 
@@ -40,13 +39,11 @@ Save projects manually in 0.16.1. Automatic recovery is a planned improvement. [
 - Use **Edit original → Extract or cut feature** to outline a fragment. Choose **Freeform curve (close manually)** and click **Close curve** when ready. **Copy as fragment** keeps the source visible. **Cut as fragment** covers the original location with a white fill. Move the fragment, resize it, rotate it in 90° steps or recolor it. The paper and ink inside the outline stay opaque.
 - Use **Mark → Erase page regions** to clip the visible portions of images and supported nested content. Use the image eraser for repairs to a single image. Both region erasing and cutting can leave underlying source data in the exported PDF. Treat the exported PDF as containing that data when sharing it.
 
-## Compare drawings and resume review
+## Review SOLIDWORKS drawings
 
-1. Open **Compare** and choose the old PDF as A and the new PDF as B. Select the pages. The comparison reads files from disk, so save a PDF copy first if you want to compare unsaved edits.
-2. Set **Analysis scale**. **Fit to A (recommended)** scales B proportionally to A and can normalize print-scale differences. Choose **Original paper sizes** when overall print scale matters. Fit-to-A millimetres describe coordinates relative to A. Use the original drawing for physical measurements.
-3. Verify alignment and set DPI and pixel tolerance. Use **Point alignment**, **Auto translation** followed by confirmation, or manual offsets as needed. Then choose **Compare drawings**.
-4. Inspect the difference list and detail view. Mark reviewed items and add notes. Export PNG or CSV as needed. **Multi-page** lets you review page pairs and export batch CSV. Handle failed or unpaired pages separately.
-5. Choose **Save comparison project** to save a `.jvcmp` for the current page pair. To resume, use **Open comparison project**. If the source files moved, select the original files or byte-identical copies. The app verifies them and recalculates the comparison. [Analysis scale](0.12.0-统一图幅分析.md) · [Review projects](0.13.0-图纸复核项目.md) (Chinese)
+1. Open **Drawing Review** and select the original inch and target metric `.SLDDRW` files saved locally. Drawing review uses licensed SOLIDWORKS 2026.
+2. Select **Start validation** and open individual results to review the source and target annotations, expected values and decision.
+3. Export the marked metric drawing as a PDF. Use the export summary to check whether any marks could not be placed. [Drawing review guide](SOLIDWORKS.md)
 
 ## Print and troubleshoot
 
@@ -57,6 +54,6 @@ Open **Print** to preview the result and choose pages, paper, orientation, copie
 | Blank window or missing WebView2 | Install the official x64 Evergreen Runtime and launch again. |
 | Missing PDFium | Reinstall from the full Jerrivell PDF installer. |
 | Development preview can only show the layout | Use the Windows desktop app for PDF operations, or run the Tauri app when developing. |
-| The drawing comparison shows too many changes | Verify page pairs, scale mode, orientation and alignment. Check DPI and pixel tolerance before rerunning. |
+| Drawing Review cannot open the drawings | Confirm that SOLIDWORKS 2026 is installed and licensed, and that both `.SLDDRW` files are saved locally. |
 
-[Build from source](BUILDING.md) · [Release validation](VALIDATION.md) · [Release history](RELEASES.md)
+[Build from source](BUILDING.md) · [Drawing review guide](SOLIDWORKS.md) · [Development branches](BRANCHES.md)

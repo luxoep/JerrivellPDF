@@ -20,12 +20,11 @@ The desktop build targets **Windows x64**. Run the commands below from the repos
 
 ## Prepare the checkout
 
-To reproduce the source of the public release, select tag `v0.16.1` after cloning. Use the default checkout for development.
+Clone the SOLIDWORKS drawing review branch to build the A-series. Use the [stable build guide](https://github.com/luxoep/JerrivellPDF/blob/main/docs/BUILDING.md) for builds from `main` or a stable tag.
 
 ```powershell
-git clone https://github.com/luxoep/JerrivellPDF.git
+git clone --branch feature/solidworks-drawing-review https://github.com/luxoep/JerrivellPDF.git
 Set-Location JerrivellPDF
-# Optional: git switch --detach v0.16.1
 npm.cmd ci
 npm.cmd run setup:pdfium
 cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml

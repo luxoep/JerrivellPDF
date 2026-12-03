@@ -20,12 +20,11 @@
 
 ## 准备源码和依赖
 
-需要构建公开发行版的源码时，克隆后切换到 `v0.16.1`。日常开发使用默认检出的分支。
+构建 A 系列时，请从 SOLIDWORKS 图纸核对分支克隆。构建 `main` 或稳定版标签时，请参考[稳定版构建指南](https://github.com/luxoep/JerrivellPDF/blob/main/docs/BUILDING.zh-CN.md)。
 
 ```powershell
-git clone https://github.com/luxoep/JerrivellPDF.git
+git clone --branch feature/solidworks-drawing-review https://github.com/luxoep/JerrivellPDF.git
 Set-Location JerrivellPDF
-# 可选：git switch --detach v0.16.1
 npm.cmd ci
 npm.cmd run setup:pdfium
 cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml
@@ -44,7 +43,7 @@ npm.cmd run tauri dev
 
 Tauri 在 `127.0.0.1:1420` 启动 Vite、编译 Rust 并打开桌面窗口。停止开发会话前先保存工作，再按 `Ctrl+C`。
 
-只需检查网页排版时，可运行 `npm.cmd run dev`。原生操作和 Windows 对话框需要桌面应用。测试时请使用合成文件或获准使用的样本。[图纸核对](SOLIDWORKS.md)
+只需检查网页排版时，可运行 `npm.cmd run dev`。原生操作和 Windows 对话框需要桌面应用。测试时请使用合成文件或获准使用的样本。[图纸核对](SOLIDWORKS.md#简体中文)
 
 ## 检查与打包安装程序
 
