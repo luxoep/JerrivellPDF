@@ -9,7 +9,7 @@ Download and run a Windows x64 installer. The installers are unsigned and requir
 
 | Version | Windows x64 installer |
 | --- | --- |
-| **0.16.2A3** · Preserve backgrounds during original text editing and PDF export | [Download 0.16.2A3](https://github.com/luxoep/JerrivellPDF/raw/refs/heads/feature/solidworks-drawing-review/installers/Jerrivell%20PDF_0.16.2A3_x64-setup.exe) |
+| **0.16.2A3** · Preserve backgrounds during original text editing and PDF export | [Download 0.16.2A3](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9002e7b65ac73c5c5b96299ea789524988310d8c/installers/Jerrivell%20PDF_0.16.2A3_x64-setup.exe) |
 | **0.16.2A2** · Original content editor layout and drawing review | [Download 0.16.2A2](https://github.com/luxoep/JerrivellPDF/raw/refs/heads/feature/solidworks-drawing-review/installers/Jerrivell%20PDF_0.16.2A2_x64-setup.exe) |
 | **0.16.2A1** · Drawing-only SOLIDWORKS review | [Download 0.16.2A1](https://github.com/luxoep/JerrivellPDF/raw/refs/heads/feature/solidworks-drawing-review/installers/Jerrivell%20PDF_0.16.2A1_x64-setup.exe) |
 
@@ -21,7 +21,7 @@ Use `Get-FileHash -Algorithm SHA256` in PowerShell to verify the downloaded file
 
 | 版本 | Windows x64 安装包 |
 | --- | --- |
-| **0.16.2A3** · 修复原文改色、文字行预览及导出的黑底问题 | [下载 0.16.2A3](https://github.com/luxoep/JerrivellPDF/raw/refs/heads/feature/solidworks-drawing-review/installers/Jerrivell%20PDF_0.16.2A3_x64-setup.exe) |
+| **0.16.2A3** · 修复原文改色、文字行预览及导出的黑底问题 | [下载 0.16.2A3](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9002e7b65ac73c5c5b96299ea789524988310d8c/installers/Jerrivell%20PDF_0.16.2A3_x64-setup.exe) |
 | **0.16.2A2** · 优化「编辑原文」排版，包含图纸核对 | [下载 0.16.2A2](https://github.com/luxoep/JerrivellPDF/raw/refs/heads/feature/solidworks-drawing-review/installers/Jerrivell%20PDF_0.16.2A2_x64-setup.exe) |
 | **0.16.2A1** · 仅通过工程图执行 SOLIDWORKS 图纸核对 | [下载 0.16.2A1](https://github.com/luxoep/JerrivellPDF/raw/refs/heads/feature/solidworks-drawing-review/installers/Jerrivell%20PDF_0.16.2A1_x64-setup.exe) |
 
