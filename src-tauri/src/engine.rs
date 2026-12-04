@@ -12,6 +12,8 @@ use tempfile::NamedTempFile;
 
 mod assets;
 mod content;
+mod content_artwork;
+mod content_colors;
 mod erase_regions;
 mod export;
 mod image_edit;

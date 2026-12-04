@@ -3,11 +3,15 @@
 
 A local, open-source Windows workspace for PDF editing and SOLIDWORKS drawing review. Read, edit and print PDFs, and check the unit conversion between two native `.SLDDRW` files.
 
-[English](#english) · [简体中文](#简体中文) · [A-series installers / A 系列安装包](installers/) · [Latest stable release / 最新稳定版](https://github.com/luxoep/JerrivellPDF/releases/latest)
+[English](#english) · [简体中文](#简体中文) · [A-series installers / A 系列安装包](installers/) · [Stable installer / 稳定版安装包](https://github.com/luxoep/JerrivellPDF/tree/main/installers)
 
 ## English
 
 **SOLIDWORKS trial branch.** A-series builds use the drawing review workspace for native `.SLDDRW` files. For the regular PDF-to-PDF comparison workspace and stable installers, use `main`. [Development branches](docs/BRANCHES.md)
+
+### 0.16.2A3 · Preserve PDF backgrounds during text edits
+
+Page backgrounds and existing vector colors are preserved when recoloring original text, previewing text-line edits or saving the edited PDF. Single-page regression tests cover CMYK, Indexed colors, transparency, gradients and inline images. The editor reports an error when it cannot preserve an inline image. [Download 0.16.2A3 for Windows x64](installers/)
 
 ### 0.16.2A2 · Original content editor
 
@@ -29,7 +33,7 @@ Open **Drawing Review** and select an inch and a metric `.SLDDRW`. Licensed SOLI
 ### Download and open
 
 1. Install the [Microsoft Edge WebView2 Evergreen Runtime (x64)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) if it is missing. The installer expects the runtime to be present.
-2. Download and run the unsigned Windows x64 installer. The branch download page includes SHA-256 checksums for both A-series builds. [A-series installers](installers/) · [Download stable 0.16.1](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe)
+2. Download and run the unsigned Windows x64 installer. The branch download page includes SHA-256 checksums. [A-series installers](installers/) · [Stable installer](https://github.com/luxoep/JerrivellPDF/tree/main/installers)
 3. Open **Jerrivell PDF** from the Windows Start menu. The installed app runs independently of the development toolchain.
 
 ### Work with PDFs
@@ -62,6 +66,10 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 
 **SOLIDWORKS 试用分支。** A 系列在「图纸核对」工作区处理原生 `.SLDDRW`。常规 PDF 对 PDF 的对比工作区及稳定版安装包由 `main` 提供。[分支维护说明](docs/BRANCHES.md#简体中文)
 
+### 0.16.2A3 · 修复原文编辑黑底
+
+给原文改色、预览文字行修改和另存为 PDF 时，保留原页面背景和已有矢量颜色。单页回归测试涵盖 CMYK、索引色、透明度、渐变和内嵌图片。无法保留内嵌图片时，编辑器会提示错误。[下载 Windows x64 试用版 0.16.2A3](installers/)
+
 ### 0.16.2A2 · 编辑原文
 
 「编辑原文」面板将对象控件保留在易于操作的位置，属性区统一滚动。文字编辑、字体设置、图像工具和位置字段适配窄面板及较矮窗口，来源原文可展开查看和复制。
@@ -82,7 +90,7 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 ### 下载并打开
 
 1. 如本机缺少运行环境，先安装 [Microsoft Edge WebView2 Evergreen Runtime（x64）](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。安装器使用系统已有的运行环境。
-2. 下载并运行未签名的 Windows x64 安装包。分支下载页提供两个 A 系列安装包的 SHA-256 校验值。[A 系列安装包](installers/) · [下载 0.16.1 稳定版](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe)
+2. 下载并运行未签名的 Windows x64 安装包。分支下载页提供 SHA-256 校验值。[A 系列安装包](installers/) · [稳定版安装包](https://github.com/luxoep/JerrivellPDF/tree/main/installers)
 3. 从 Windows 开始菜单打开 **Jerrivell PDF**。安装后的程序可独立运行，无需配置开发工具链。
 
 ### 常用操作

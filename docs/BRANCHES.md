@@ -5,10 +5,10 @@
 
 | Branch | Purpose | Where to get it |
 | --- | --- | --- |
-| [`main`](https://github.com/luxoep/JerrivellPDF/tree/main) | Stable PDF maintenance, including regular PDF drawing comparison | [Published Windows releases](https://github.com/luxoep/JerrivellPDF/releases/latest) |
+| [`main`](https://github.com/luxoep/JerrivellPDF/tree/main) | Stable PDF maintenance, including regular PDF drawing comparison | [Stable Windows installer](https://github.com/luxoep/JerrivellPDF/tree/main/installers) |
 | [`feature/solidworks-drawing-review`](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review) | A-series trial builds for checking inch-to-millimeter conversion between native SOLIDWORKS drawings | [A-series Windows installers](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review/installers) · [Drawing review guide](https://github.com/luxoep/JerrivellPDF/blob/feature/solidworks-drawing-review/docs/SOLIDWORKS.md) |
 
-GitHub Releases contains the published stable builds. The latest stable installer is `v0.16.1`. Source changes committed to `main` after that tag become downloadable after their release is published. Each installer should be checked against the SHA-256 published with that build.
+The stable branch offers 0.16.2 and the SOLIDWORKS branch offers 0.16.2A3. Both installers are in their branch directories, together with SHA-256 checksums. GitHub Releases contains the tagged archives through v0.16.1.
 
 The A-series and stable installers use the same Windows application identity. Treat switching builds as a replacement install. Save and close open projects first and keep the stable installer to switch back. To test both builds independently, use separate Windows test environments.
 
@@ -23,10 +23,10 @@ The A-series and stable installers use the same Windows application identity. Tr
 
 | 分支 | 用途 | 下载入口 |
 | --- | --- | --- |
-| [`main`](https://github.com/luxoep/JerrivellPDF/tree/main) | 维护稳定版 PDF 功能，包括常规 PDF 图纸对比 | [已发布的 Windows 稳定版](https://github.com/luxoep/JerrivellPDF/releases/latest) |
+| [`main`](https://github.com/luxoep/JerrivellPDF/tree/main) | 维护稳定版 PDF 功能，包括常规 PDF 图纸对比 | [Windows 稳定版安装包](https://github.com/luxoep/JerrivellPDF/tree/main/installers) |
 | [`feature/solidworks-drawing-review`](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review) | A 系列试用版，用于核对原生 SOLIDWORKS 工程图的英寸转毫米结果 | [A 系列 Windows 安装包](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review/installers) · [图纸核对指南](https://github.com/luxoep/JerrivellPDF/blob/feature/solidworks-drawing-review/docs/SOLIDWORKS.md#简体中文) |
 
-GitHub Releases 保存已发布的稳定版安装包。目前对应 `v0.16.1`。该标签之后合入 `main` 的源码更新在对应发行版发布后提供下载。安装前，请按对应构建公布的 SHA-256 校验安装包。
+稳定版分支提供 0.16.2，SOLIDWORKS 分支提供 0.16.2A3。两版安装包及 SHA-256 校验值均在各自分支的下载目录。GitHub Releases 中的归档版本截至 v0.16.1。
 
 A 系列与稳定版使用同一 Windows 应用标识。切换时按替换安装处理。先保存项目并退出应用，保留稳定版安装包以便切回。需要独立测试两版时，使用不同的 Windows 测试环境。
 
