@@ -7,11 +7,11 @@ For the SOLIDWORKS A-series Windows x64 builds. PDF work and drawing validation 
 
 ## Install or upgrade
 
-1. Download the A-series Windows x64 installer and compare its SHA-256 with `SHA256SUMS.txt` on the branch download page. [A-series installers](../installers/)
+1. Download the `0.16.2A4` Windows x64 installer and compare its SHA-256 with `SHA256SUMS.txt` on the branch download page. [A-series installers](../installers/)
 2. Install the x64 Microsoft Edge WebView2 Evergreen Runtime separately if needed. For an offline PC, get Microsoft's standalone installer before transferring it to that PC. [WebView2 download](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
 3. Run the Jerrivell PDF installer and open **Jerrivell PDF** from the Start menu. Use the full installer on a new PC so it receives the matching PDFium runtime and license files.
 
-Before upgrading, save open projects and exit the app. Use **Settings → Set as default PDF app** to choose the `.pdf` association in Windows. If File Explorer entries are missing, use **Settings → Repair Open with registration**. To remove the app, use **Windows Settings → Apps**.
+Before upgrading, save open projects and exit the app. After installation, confirm `0.16.2A4` in Jerrivell PDF **Settings**. Use **Settings → Set as default PDF app** to choose the `.pdf` association in Windows. If File Explorer entries are missing, use **Settings → Repair Open with registration**. To remove the app, use **Windows Settings → Apps**.
 
 ## Open, read and search
 
@@ -45,6 +45,8 @@ Save projects manually. Automatic recovery is a planned improvement. [Roadmap](R
 2. Select **Start validation** and open individual results to review the source and target annotations, expected values and decision.
 3. Export the marked metric drawing as a PDF. Use the export summary to check whether any marks could not be placed. [Drawing review guide](SOLIDWORKS.md)
 
+For a release review, sign in to the local vault view in the SOLIDWORKS PDM Professional client. In **Drawing Review**, open **PDM version history**, choose the `.SLDDRW` from that view, and select the baseline and target from the check-ins returned by PDM. Selecting a target suggests the previous available check-in. [PDM history workflow](SOLIDWORKS.md#compare-versions-from-pdm)
+
 ## Print and troubleshoot
 
 Open **Print** to preview the result and choose pages, paper, orientation, copies, color mode, print sides and DPI. Choose single-sided, duplex long edge, duplex short edge or printer default. The Windows driver determines supported duplex and the printable area. Choose a fixed orientation for mixed pages when printing double-sided.
@@ -55,5 +57,6 @@ Open **Print** to preview the result and choose pages, paper, orientation, copie
 | Missing PDFium | Reinstall from the full Jerrivell PDF installer. |
 | Development preview can only show the layout | Use the Windows desktop app for PDF operations, or run the Tauri app when developing. |
 | Drawing Review cannot open the drawings | Confirm that SOLIDWORKS 2026 is installed and licensed, and that both `.SLDDRW` files are saved locally. |
+| PDM history shows a connection or version error | Open the same vault view in the PDM Professional client, confirm it is online and signed in, then retry the history lookup. The account needs permission to read the selected drawing versions. |
 
 [Build from source](BUILDING.md) · [Drawing review guide](SOLIDWORKS.md) · [Development branches](BRANCHES.md)

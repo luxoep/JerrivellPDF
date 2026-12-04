@@ -9,6 +9,10 @@ A local, open-source Windows workspace for PDF editing and SOLIDWORKS drawing re
 
 **SOLIDWORKS trial branch.** A-series builds use the drawing review workspace for native `.SLDDRW` files. For the regular PDF-to-PDF comparison workspace and stable installers, use `main`. [Development branches](docs/BRANCHES.md)
 
+### 0.16.2A4 · PDM drawing history comparison
+
+Select a SOLIDWORKS drawing in a registered PDM Professional vault view, then choose the baseline and target from the check-ins returned by PDM. When you select a target, the picker suggests the previous available check-in and lets you change both selections. The review shows added, removed, and changed drawing annotations, with uncertain matches flagged for review. The Windows client session supplies read access to the two drawing snapshots. [Windows installation](docs/QUICK_START.md) · [Drawing review guide](docs/SOLIDWORKS.md)
+
 ### 0.16.2A3 · Preserve PDF backgrounds during text edits
 
 Page backgrounds and existing vector colors are preserved when recoloring original text, previewing text-line edits or saving the edited PDF. Single-page regression tests cover CMYK, Indexed colors, transparency, gradients and inline images. The editor reports an error when it cannot preserve an inline image. [Download 0.16.2A3 for Windows x64](installers/)
@@ -65,6 +69,10 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 一个面向 PDF 文档和 SOLIDWORKS 工程图的 Windows 开源工作台。PDF 阅读、编辑、打印及工程图单位核对都在本机执行。
 
 **SOLIDWORKS 试用分支。** A 系列在「图纸核对」工作区处理原生 `.SLDDRW`。常规 PDF 对 PDF 的对比工作区及稳定版安装包由 `main` 提供。[分支维护说明](docs/BRANCHES.md#简体中文)
+
+### 0.16.2A4 · PDM 图纸历史版本对比
+
+在已注册的 PDM Professional 库视图中选一份 `.SLDDRW`，从 PDM 返回的签入记录中选择基准版和目标版。选定目标后默认建议前一个可用签入版本，两侧都可手动切换。结果按新增、删除和修改列出图纸标注，配对或读取证据不足的项目进入待确认。图纸副本通过 Windows 上已有的 PDM 登录读取。[Windows 安装指引](docs/QUICK_START.zh-CN.md) · [图纸核对指南](docs/SOLIDWORKS.md#简体中文)
 
 ### 0.16.2A3 · 修复原文编辑黑底
 

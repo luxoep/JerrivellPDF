@@ -16,6 +16,7 @@
 | WebView2 Evergreen Runtime x64 | 运行桌面界面。系统缺少时需单独安装。 |
 | PDFium Windows x64 | 准备脚本取得固定的 `chromium/7881` 运行库，并检查 SHA-256。 |
 | .NET 10 SDK 和 SOLIDWORKS 2026 Interop | 构建图纸核对进程。厂商库在自定义安装目录时，将 `SOLIDWORKS_API_DIR` 指向本机的 `api/redist`。 |
+| SOLIDWORKS PDM Professional Interop 和 x64 .NET Framework 4.x | 构建 PDM 历史功能。自定义安装时，将 `SOLIDWORKS_PDM_API_DIR` 指向含有 `EPDM.Interop.epdm.dll` 的本机目录。取档程序使用 Windows 的 .NET Framework 编译器与运行时。厂商程序集由工作站提供。 |
 | Python 3.11 或更高版本 | 维护时用于许可收集和发布归档。 |
 
 ## 准备源码和依赖

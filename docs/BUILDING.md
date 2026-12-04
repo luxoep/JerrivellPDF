@@ -16,6 +16,7 @@ The desktop build targets **Windows x64**. Run the commands below from the repos
 | WebView2 Evergreen Runtime x64 | Runs the desktop interface. Install it separately if missing. |
 | PDFium for Windows x64 | The setup script prepares the pinned `chromium/7881` runtime and verifies its SHA-256. |
 | .NET 10 SDK and SOLIDWORKS 2026 interop | Build the bundled CAD worker. Set `SOLIDWORKS_API_DIR` to the local `api/redist` directory if needed. |
+| SOLIDWORKS PDM Professional interop and x64 .NET Framework 4.x | Build the PDM history capability. Set `SOLIDWORKS_PDM_API_DIR` to the installed directory containing `EPDM.Interop.epdm.dll` for a custom location. The archive helper uses the Windows .NET Framework compiler and runtime. The vendor assembly is supplied by the workstation. |
 | Python 3.11 or later | Used by maintainers for licensing and release archives. |
 
 ## Prepare the checkout

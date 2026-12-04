@@ -12,10 +12,19 @@
 
 The rules implemented in the A-series follow ConversionMaster 0.1.3. Dimensions and geometric tolerances use one fewer displayed decimal place than the inch annotation, and rounded integers may omit trailing zeros. Thread hole ranges round the lower limit up and the upper limit down. Angular values are retained, roughness uses eight Ra equivalence groups, pre- and post-plating annotations are checked separately, and mass and area follow the decimal places displayed on the metric drawing. Confirm questionable items against the drawing and applicable engineering rules.
 
+## Compare versions from PDM
+
+1. Sign in to the local SOLIDWORKS PDM Professional vault view in Windows. In **Drawing Review**, switch to **PDM version history** and choose one `.SLDDRW` from that view.
+2. Check the connection and cached-version information, then choose a baseline and target. Both can be any listed version. The previous available check-in is suggested when you select a target. Use **Refresh history** after a check-in. The list shows available revision labels and the current workflow state provided by PDM.
+3. For a change saved locally before check-in, choose **Saved local draft** when it is available. Save your edits in SOLIDWORKS first. Unsaved editor changes are outside a file-based review.
+4. Compare the selected pair and inspect the added, removed, changed and review items. Both copies must use the same identifiable drawing unit, inches or millimeters. The comparison uses saved dimensions, tolerances and notes on matching sheets and views. Review flagged items with insufficient evidence or ambiguous matches. Review geometric outline changes separately.
+
+The version picker lists the check-ins returned by PDM. The app retrieves the exact selected numbers to private temporary files outside the vault view and opens those copies in read-only Detailing Mode. The PDM cache, checkout and workflow state stay intact. If access, archive availability or the saved drawing data prevents a version from opening, the review reports the error.
+
 ## Build and verify
 
 - A-series version names such as `0.16.2A1` and `0.16.2A2` use build versions `0.16.2-a.1` and `0.16.2-a.2`. The app and installer names use the public A-series label.
-- A full Windows package build uses the .NET 10 SDK and local SOLIDWORKS 2026 interop assemblies. Set `SOLIDWORKS_API_DIR` for a custom SOLIDWORKS installation. `npm.cmd run build:solidworks` publishes the self-contained CAD worker used by development builds. The installer includes this worker and its .NET runtime, while vendor interop assemblies load from the workstation's SOLIDWORKS installation. [Feature branch build guide](BUILDING.md)
+- A full Windows package build uses the .NET 10 SDK and local SOLIDWORKS 2026 interop assemblies. Set `SOLIDWORKS_API_DIR` for a custom SOLIDWORKS installation. To build with PDM history support, install PDM Professional or set `SOLIDWORKS_PDM_API_DIR` to the local directory that contains `EPDM.Interop.epdm.dll`. The packaged CAD worker includes its .NET runtime and loads the vendor interop assemblies from the workstation. [Feature branch build guide](BUILDING.md)
 - PDF reading, editing and printing remain available on workstations without SOLIDWORKS. When reporting a CAD issue, record the A-series version, SOLIDWORKS version and operation. Share only synthetic or approved public files.
 
 ## 简体中文
@@ -26,8 +35,17 @@ The rules implemented in the A-series follow ConversionMaster 0.1.3. Dimensions 
 
 已确认的规则沿用 ConversionMaster 0.1.3。尺寸及形位公差按英制实标精度减一位，圆整后的整数允许省略末尾零。螺纹孔区间下限进位、上限舍去。角度保留数值，粗糙度按八组 Ra 对照，镀前与镀后分别核对，重量和面积按公制实标的小数位校验。证据不足时进入待确认，请按原图及适用的工程规则复核。
 
+### 对比 PDM 历史版本
+
+1. 在 Windows 的 SOLIDWORKS PDM Professional 客户端登录本机库视图。在「图纸核对」切换到「PDM 历史版本」，从该视图选择一份 `.SLDDRW`。
+2. 查看连接及本机缓存版本，再分别选择基准版与目标版。两侧都可从列表任选版本，目标变更时默认带出前一个可用签入版本。签入后可点「刷新历史」。列表显示 PDM 提供的修订标签和当前工作流状态。
+3. 若修改只保存在本机、还未签入，可在「本地已保存草稿」可用时选用它。先在 SOLIDWORKS 保存编辑，再从磁盘读取。
+4. 点击对比并查看新增、删除、修改和待确认项。两份图纸的单位须可识别且一致，同为英寸或毫米。结果覆盖匹配图页和视图中已保存、可读的尺寸、公差和说明。遇到证据不足或匹配有歧义的项目时，按待确认项复核。轮廓几何变化需另外复核。
+
+版本列表以 PDM 返回的签入记录为准。程序按选中的实际版本号取档，将副本保存在库外私有临时目录并以只读详图模式打开。PDM 缓存、签出和发布状态保持原样。若权限、归档状态或图纸保存的数据导致版本无法打开，界面会提示原因。
+
 ### 构建和验证
 
 - 公开版本名从 `0.16.2A1` 开始递增为 `0.16.2A2` 等。构建工具分别使用兼容的 SemVer `0.16.2-a.1`、`0.16.2-a.2`。应用设置和分发文件名使用公开版本名。
-- 完整的 Windows 构建需要 .NET 10 SDK 和工作站的 SOLIDWORKS 2026 Interop 程序集。自定义安装可通过 `SOLIDWORKS_API_DIR` 指定。`npm.cmd run build:solidworks` 发布开发版使用的自包含 CAD 进程。安装包包含该进程及其 .NET 运行时，厂商 Interop 程序集从本机 SOLIDWORKS 安装目录载入。[分支构建指南](BUILDING.zh-CN.md)
+- 完整的 Windows 构建需要 .NET 10 SDK 和工作站的 SOLIDWORKS 2026 Interop 程序集。自定义安装可通过 `SOLIDWORKS_API_DIR` 指定。构建 PDM 历史功能时，需安装 PDM Professional，或将 `SOLIDWORKS_PDM_API_DIR` 指向含有 `EPDM.Interop.epdm.dll` 的本机目录。安装包提供 CAD 进程及其 .NET 运行时，厂商 Interop 程序集由工作站加载。[分支构建指南](BUILDING.zh-CN.md)
 - 未安装 SOLIDWORKS 时仍可阅读、编辑和打印 PDF。报告核对问题时请注明 A 系列版本、SOLIDWORKS 版本和操作步骤，并使用合成文件或获准公开的样本。
