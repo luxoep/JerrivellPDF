@@ -1,4 +1,5 @@
 using ConversionMaster.Core;
+using System.Security.Cryptography;
 
 namespace ConversionMaster.SolidWorks;
 
@@ -30,14 +31,68 @@ public sealed class VerificationService : IDisposable
         _worker.RunAsync(() => NativePdfExporter.Export(report, destination, content, progress, cancellationToken, english),
             cancellationToken);
 
+    internal Task<PdmHistoryResult> ReadPdmHistoryAsync(string path,
+        IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        _worker.RunAsync(() =>
+        {
+            progress?.Report(new OperationProgress("读取 PDM 签入版本", 12));
+            return PdmHistory.Read(path, cancellationToken);
+        }, cancellationToken);
+
+    internal Task<DrawingHistoryReport> ComparePdmAsync(string path, string drawingToken, int baselineVersion, int? targetVersion,
+        IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        _worker.RunAsync(() =>
+        {
+            progress?.Report(new OperationProgress("从 PDM 读取所选版本", 8));
+            using var staged = PdmHistory.Stage(path, drawingToken, baselineVersion, targetVersion, cancellationToken);
+
+            progress?.Report(new OperationProgress("读取历史基准工程图", 32));
+            var (baseline, _, baselineHash) = ReadHistory(staged.BaselinePath, cancellationToken);
+            progress?.Report(new OperationProgress("读取历史目标工程图", 62));
+            var (target, solidWorksVersion, targetHash) = ReadHistory(staged.TargetPath, cancellationToken);
+
+            progress?.Report(new OperationProgress("匹配已保存的图纸标注", 86));
+            var originalPath = Path.GetFullPath(path);
+            baseline = DrawingHistoryComparison.RestoreDrawingNames(baseline, originalPath);
+            target = DrawingHistoryComparison.RestoreDrawingNames(target, originalPath);
+            var rows = DrawingHistoryComparison.Compare(baseline, target, cancellationToken);
+            string baseLabel = $"V{staged.BaselineVersion}";
+            string? targetLabel = staged.TargetVersion is { } version ? $"V{version}" : null;
+            var warnings = baseline.Warnings.Select(warning => $"{baseLabel} · {warning}")
+                .Concat(target.Warnings.Select(warning => $"{targetLabel ?? "本地已保存草稿"} · {warning}")).ToArray();
+            var warningsEn = baseline.Warnings.Select(warning => $"{baseLabel} · {CadLocalization.Warning(warning)}")
+                .Concat(target.Warnings.Select(warning => $"{targetLabel ?? "Saved local draft"} · {CadLocalization.Warning(warning)}")).ToArray();
+
+            return new DrawingHistoryReport(staged.History.VaultName, staged.History.FileName, staged.BaselineVersion,
+                staged.TargetVersion, staged.TargetVersion is null ? "localDraft" : "archived", solidWorksVersion,
+                baselineHash, targetHash, rows, warnings, warningsEn);
+        }, cancellationToken);
+
+    private static (DrawingSnapshot, string, string) ReadHistory(string path, CancellationToken cancellationToken)
+    {
+        path = DrawingPath(path);
+        string digest = HistoryHash(path);
+        cancellationToken.ThrowIfCancellationRequested();
+        var (snapshot, version) = Read(path, collectGeometry: false, null, cancellationToken, compareHistory: true);
+        if (digest != HistoryHash(path))
+            throw new InvalidOperationException("PDM_HISTORY_INPUT_CHANGED: 本次使用的图纸副本在读取期间发生变化，请重新比较。");
+        return (snapshot, version, digest);
+    }
+
+    private static string HistoryHash(string path)
+    {
+        using var input = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(input));
+    }
+
     private static (DrawingSnapshot, string) Read(string path, bool collectGeometry,
-        IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
+        IProgress<OperationProgress>? progress, CancellationToken cancellationToken, bool compareHistory = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var before = SourceStamp.Read(path);
         using var session = SolidWorksSession.Connect();
         using var drawing = session.OpenDrawing(path);
-        var snapshot = DrawingReader.Read(drawing, path, before, collectGeometry, progress, cancellationToken);
+        var snapshot = DrawingReader.Read(drawing, path, before, collectGeometry, progress, cancellationToken, compareHistory);
         if (before != SourceStamp.Read(path))
             throw new InvalidOperationException($"读取期间《{Path.GetFileName(path)}》已修改，请重新验证。");
         return (snapshot, session.Version);

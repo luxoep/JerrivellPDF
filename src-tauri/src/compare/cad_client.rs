@@ -198,10 +198,11 @@ impl Client {
         self.next += 1;
         let id = self.next;
         let export = command == "export";
-        if command == "validate" || command == "clear" {
+        let starts_review = matches!(command.as_str(), "validate" | "pdm_history" | "pdm_compare");
+        if starts_review || command == "clear" {
             worker.channel.latest_export.lock().unwrap().take();
         }
-        if command == "validate" || export {
+        if starts_review || export {
             worker.channel.progress.lock().unwrap().take();
         }
         let mut bytes =

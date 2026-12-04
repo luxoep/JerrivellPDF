@@ -113,7 +113,10 @@ pub async fn cad_call(
         let _ = app.emit_to("main", crate::startup::OPEN_FILES_EVENT, ());
         return Ok(Value::Null);
     }
-    if !["validate", "export", "cancel", "clear"].contains(&command.as_str()) {
+    if !matches!(
+        command.as_str(),
+        "validate" | "export" | "pdm_history" | "pdm_compare" | "cancel" | "clear"
+    ) {
         return Err("无效的 SOLIDWORKS 校审命令。".into());
     }
     let client = state.client.clone();

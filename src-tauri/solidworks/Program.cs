@@ -73,6 +73,8 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
             {
                 case "validate":
                 case "export":
+                case "pdm_history":
+                case "pdm_compare":
                     Start(id.Value, command, args, english);
                     break;
                 case "cancel":
@@ -97,7 +99,7 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
         lock (_state)
         {
             if (_active is not null) throw new InvalidOperationException("已有 SOLIDWORKS 任务正在运行。");
-            if (command == "validate") _latest = null;
+            if (command != "export") _latest = null;
             var job = new Job(Required(args, "jobId"));
             var report = _latest;
             _active = job;
@@ -124,27 +126,50 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
                 },
             }));
             token.ThrowIfCancellationRequested();
-            if (command == "validate")
+            switch (command)
             {
-                var source = Required(args, "source");
-                var target = Required(args, "target");
-                InstalledInterop.RequireAvailable();
-                _service ??= new VerificationService();
-                verified = await _service.CompareAsync(source, target, progress, token);
-                token.ThrowIfCancellationRequested();
-                reply = ReportResult(verified);
-            }
-            else
-            {
-                if (cached is null || _service is null)
-                    throw new InvalidOperationException("请先完成工程图验证，再导出 PDF。");
-                var scope = Required(args, "scope") switch
+                case "validate":
                 {
-                    "actionItems" => PdfContent.ActionItems,
-                    "all" => PdfContent.All,
-                    _ => throw new InvalidDataException("PDF 导出范围无效。"),
-                };
-                reply = await _service.ExportPdfAsync(cached, Required(args, "path"), scope, progress, token, english);
+                    var source = Required(args, "source");
+                    var target = Required(args, "target");
+                    InstalledInterop.RequireAvailable();
+                    _service ??= new VerificationService();
+                    verified = await _service.CompareAsync(source, target, progress, token);
+                    token.ThrowIfCancellationRequested();
+                    reply = ReportResult(verified);
+                    break;
+                }
+                case "pdm_history":
+                    _service ??= new VerificationService();
+                    reply = await _service.ReadPdmHistoryAsync(Required(args, "path"), progress, token);
+                    token.ThrowIfCancellationRequested();
+                    break;
+                case "pdm_compare":
+                {
+                    string path = Required(args, "path");
+                    string drawingToken = Required(args, "drawingToken");
+                    var (baseline, target) = HistoryVersions(args);
+                    InstalledInterop.RequireAvailable();
+                    _service ??= new VerificationService();
+                    reply = await _service.ComparePdmAsync(path, drawingToken, baseline, target, progress, token);
+                    token.ThrowIfCancellationRequested();
+                    break;
+                }
+                case "export":
+                {
+                    if (cached is null || _service is null)
+                        throw new InvalidOperationException("请先完成工程图验证，再导出 PDF。");
+                    var scope = Required(args, "scope") switch
+                    {
+                        "actionItems" => PdfContent.ActionItems,
+                        "all" => PdfContent.All,
+                        _ => throw new InvalidDataException("PDF 导出范围无效。"),
+                    };
+                    reply = await _service.ExportPdfAsync(cached, Required(args, "path"), scope, progress, token, english);
+                    break;
+                }
+                default:
+                    throw new InvalidDataException("未知的 SOLIDWORKS 请求。");
             }
         }
         catch (OperationCanceledException) when (job.Cancellation.IsCancellationRequested)
@@ -158,11 +183,9 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
 
         lock (_state)
         {
+            if (command != "export" && job.Cancellation.IsCancellationRequested) failure = "CAD_CANCELLED";
             if (command == "validate")
-            {
-                if (job.Cancellation.IsCancellationRequested) failure = "CAD_CANCELLED";
                 _latest = failure is null ? verified : null;
-            }
             _active = null;
             job.Cancellation.Dispose();
             if (failure is null) Send(new { id, result = reply });
@@ -218,6 +241,19 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
     private static bool WantsEnglish(JsonElement args) => args.ValueKind == JsonValueKind.Object &&
         args.TryGetProperty("language", out var language) && language.ValueKind == JsonValueKind.String &&
         language.GetString() == "en-US";
+
+    private static (int Baseline, int? Target) HistoryVersions(JsonElement args)
+    {
+        if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("baselineVersion", out var baseline) &&
+            baseline.ValueKind == JsonValueKind.Number && baseline.TryGetInt32(out int version) && version > 0 &&
+            args.TryGetProperty("targetVersion", out var target))
+        {
+            if (target.ValueKind == JsonValueKind.String && target.GetString() == "localDraft") return (version, null);
+            if (target.ValueKind == JsonValueKind.Number && target.TryGetInt32(out int other) && other > 0 && other != version)
+                return (version, other);
+        }
+        throw new InvalidDataException("PDM_VERSION_SELECTION: 请选择两个不同的签入版本，或选择本地已保存草稿。");
+    }
 
     private static object ReportResult(ValidationReport report) => new
     {

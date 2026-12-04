@@ -8,6 +8,9 @@ using Microsoft.Win32;
 internal static partial class InstalledInterop
 {
     private const string ProgId = @"SldWorks.Application.34\CLSID";
+    private const string PdmProgId = @"ConisioLib.EdmVault\CLSID";
+    private const string PdmAssembly = "EPDM.Interop.epdm";
+    private const string PdmPublisher = "0625A0C4BB5DE148";
     private static readonly Dictionary<string, string> PublisherTokens = new(StringComparer.OrdinalIgnoreCase)
     {
         ["SolidWorks.Interop.sldworks"] = "7C4797C3E4EEAC03",
@@ -25,8 +28,45 @@ internal static partial class InstalledInterop
 
     private static Assembly? Resolve(AssemblyLoadContext context, AssemblyName requested)
     {
-        if (requested.Name is not { } name || !PublisherTokens.TryGetValue(name, out var publisher)) return null;
+        if (requested.Name is not { } name) return null;
+        if (name.Equals(PdmAssembly, StringComparison.OrdinalIgnoreCase))
+            return context.LoadFromAssemblyPath(GetPdmInteropFile(requested.Version));
+        if (!PublisherTokens.TryGetValue(name, out var publisher)) return null;
         return context.LoadFromAssemblyPath(GetInteropFile(GetDirectory(), name, publisher));
+    }
+
+    public static void RequirePdmAvailable() => _ = GetPdmInteropFile();
+
+    public static string PdmInteropPath() => GetPdmInteropFile();
+
+    private static string GetPdmInteropFile(Version? requested = null)
+    {
+        using var classes = RegistryKey.OpenBaseKey(RegistryHive.ClassesRoot, RegistryView.Registry64);
+        using var registration = classes.OpenSubKey(PdmProgId);
+        if (!Guid.TryParse(registration?.GetValue(null) as string, out var clsid))
+            throw PdmHistoryException.ClientUnavailable();
+        using var server = classes.OpenSubKey($@"CLSID\{clsid:B}\InprocServer32");
+        var path = (server?.GetValue(null) as string)?.Trim().Trim('"');
+        if (!Path.IsPathFullyQualified(path ?? "")) throw PdmHistoryException.ClientUnavailable();
+        try
+        {
+            LocalDrawing.RequireAvailable(path!);
+            var directory = Environment.GetEnvironmentVariable("SOLIDWORKS_PDM_API_DIR");
+            var file = Path.Combine(string.IsNullOrWhiteSpace(directory) ? Path.GetDirectoryName(path!)! :
+                Path.GetFullPath(directory), PdmAssembly + ".dll");
+            LocalDrawing.RequireAvailable(file);
+            var identity = AssemblyName.GetAssemblyName(file);
+            if (!PdmAssembly.Equals(identity.Name, StringComparison.OrdinalIgnoreCase) ||
+                Convert.ToHexString(identity.GetPublicKeyToken() ?? []) != PdmPublisher ||
+                (requested is not null && (identity.Version is null || identity.Version < requested)))
+                throw PdmHistoryException.ClientUnavailable();
+            return file;
+        }
+        catch (Exception error) when (error is IOException or BadImageFormatException or ArgumentException or
+            UnauthorizedAccessException || error is InvalidOperationException and not PdmHistoryException)
+        {
+            throw PdmHistoryException.ClientUnavailable(error);
+        }
     }
 
     private static string GetDirectory()

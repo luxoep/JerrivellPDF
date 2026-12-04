@@ -10,9 +10,11 @@ internal static partial class DrawingReader
 {
     private const int NoOption = (int)swUserPreferenceOption_e.swDetailingNoOptionSpecified;
     private const string InvalidValue = "图面文字不足以可靠提取数值和小数位。";
+    private const string HistoryTextMissing = "未保存可读取的图面文字。";
 
     public static DrawingSnapshot Read(SolidWorksSession.DrawingLease lease, string path, SourceStamp stamp,
-        bool collectGeometry, IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
+        bool collectGeometry, IProgress<OperationProgress>? progress, CancellationToken cancellationToken,
+        bool compareHistory = false)
     {
         var model = lease.Model;
         var drawing = (IDrawingDoc)model;
@@ -24,6 +26,7 @@ internal static partial class DrawingReader
         var sheets = new List<DrawingSheet>();
         var references = new List<ViewReference>();
         var marks = new List<DrawingMark>();
+        var historyViews = compareHistory ? new List<DrawingView>() : null;
         if (drawing.GetViews() is not Array groups || groups.Length == 0)
             throw new InvalidOperationException("SOLIDWORKS 未返回工程图的页和视图。");
 
@@ -48,6 +51,7 @@ internal static partial class DrawingReader
                 cancellationToken.ThrowIfCancellationRequested();
                 var view = views[i];
                 string viewName = i == 0 ? sheetName : view.GetName2().Trim();
+                historyViews?.Add(new DrawingView(sheetName, viewName));
                 var bounds = ViewBounds(view, width, height, i == 0);
                 if (i > 0)
                 {
@@ -62,34 +66,42 @@ internal static partial class DrawingReader
                 for (IDisplayDimension? dim = view.GetFirstDisplayDimension5(); dim is not null; dim = dim.GetNext5())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    ReadMark(() => ReadDimension(scope, dim), MarkKind.Dimension, "尺寸");
+                    ReadMark(() => ReadDimension(scope, dim, compareHistory), MarkKind.Dimension, "尺寸");
                 }
 
                 if (view.GetGTols() is Array gdts)
                 {
                     foreach (var gdt in gdts.OfType<IGtol>())
-                        ReadMark(() => ReadGdt(scope, gdt), MarkKind.GeometricTolerance, "形位公差");
+                        ReadMark(() => ReadGdt(scope, gdt, compareHistory), MarkKind.GeometricTolerance, "形位公差");
                 }
 
                 if (view.GetSFSymbols() is Array roughness)
                 {
                     foreach (var symbol in roughness.OfType<ISFSymbol>())
-                        ReadMark(() => ReadRoughness(scope, symbol), MarkKind.Roughness, "粗糙度");
+                        ReadMark(() => ReadRoughness(scope, symbol, compareHistory), MarkKind.Roughness, "粗糙度");
                 }
 
                 IEnumerable<INote> notes = (view.GetNotes() as Array)?.OfType<INote>() ?? [];
+                INote[] titleBlockNotes = [];
                 if (i == 0 && sheet.SheetFormatVisible && sheet.TitleBlock is ITitleBlock titleBlock &&
                     titleBlock.GetNotes() is Array titleNotes)
                 {
-                    notes = notes.Concat(titleNotes.OfType<INote>()).Distinct();
+                    titleBlockNotes = titleNotes.OfType<INote>().ToArray();
+                    notes = notes.Concat(titleBlockNotes).Distinct();
                 }
                 foreach (var note in notes)
-                    ReadMark(() => ReadNote(scope, note), MarkKind.MixedText, "文字标注");
+                    ReadMark(() => compareHistory ? ReadHistoryNote(scope, note, titleBlockNotes.Contains(note)) :
+                        ReadNote(scope, note), MarkKind.MixedText, "文字标注");
 
                 if (view.GetTableAnnotations() is Array tables)
                 {
                     foreach (var table in tables.OfType<ITableAnnotation>())
                     {
+                        if (compareHistory)
+                        {
+                            ReadMark(() => ReadHistoryTable(scope, table, cancellationToken), MarkKind.MixedText, "图纸表格");
+                            continue;
+                        }
                         try { marks.AddRange(ReadTable(scope, table, occupied, collectGeometry, cancellationToken)); }
                         catch (COMException)
                         {
@@ -139,10 +151,10 @@ internal static partial class DrawingReader
         if (marks.Count == 0)
             warnings.Add($"《{Path.GetFileName(path)}》未读到已保存的原生标注。请确认工程图已保存详图数据。");
 
-        return new DrawingSnapshot(path, unit, stamp, sheets, references, marks, warnings);
+        return new DrawingSnapshot(path, unit, stamp, sheets, references, marks, warnings, historyViews);
     }
 
-    private static DrawingMark? ReadDimension(ReadScope scope, IDisplayDimension display)
+    private static DrawingMark? ReadDimension(ReadScope scope, IDisplayDimension display, bool compareHistory)
     {
         var annotation = display.GetAnnotation() as IAnnotation;
         if (IsHidden(annotation)) return null;
@@ -173,6 +185,15 @@ internal static partial class DrawingReader
         };
 
         string? reason = AnnotationIssue(annotation);
+        if (compareHistory)
+        {
+            string historyIdentity = identity.Length == 0 ? HistoryIdentity(annotation) : $"DIM:{identity}";
+            if (string.IsNullOrWhiteSpace(visible)) reason ??= HistoryTextMissing;
+            string historyFormat = $"{tolerance}|{context}|{display.GetOverride()}|{display.ShowDimensionValue}";
+            return scope.Mark(kind, name, historyIdentity, type.ToString(), historyFormat, visible,
+                MarkLayout.Single, [], anchor, reason, textBounds);
+        }
+
         var layout = tolerance switch
         {
             swTolType_e.swTolLIMIT => MarkLayout.Limits,
@@ -234,7 +255,7 @@ internal static partial class DrawingReader
         return scope.Mark(kind, name, identity, type.ToString(), signature, visible, layout, values, anchor, reason, textBounds);
     }
 
-    private static DrawingMark? ReadGdt(ReadScope scope, IGtol gdt)
+    private static DrawingMark? ReadGdt(ReadScope scope, IGtol gdt, bool compareHistory)
     {
         var annotation = gdt.GetAnnotation() as IAnnotation;
         if (IsHidden(annotation)) return null;
@@ -243,6 +264,7 @@ internal static partial class DrawingReader
         var anchor = Position(annotation);
         var bounds = TextBounds(data);
         var annotationIssue = AnnotationIssue(annotation);
+        string identity = compareHistory ? HistoryIdentity(annotation) : "";
         var fieldsByFrame = new List<Measurement>();
         var signatures = new List<string>();
         var formatted = new List<string>();
@@ -288,15 +310,15 @@ internal static partial class DrawingReader
         var visible = DrawingText.ReadGdt(displayed);
         if (visible is not null && (activeFrames == 0 || visible.Measurements.Count == activeFrames) &&
             (issue is not null || fieldsByFrame.Count == 0 || fieldsByFrame.All(field => field.Values.Count == 1)))
-            return scope.Parsed(visible, "形位公差", "", "GDT", displayed, anchor, annotationIssue, bounds);
+            return scope.Parsed(visible, "形位公差", identity, "GDT", displayed, anchor, annotationIssue, bounds);
 
         if (fieldsByFrame.Count == 0) issue ??= "未读到可核验的公差框数值。";
         if (string.IsNullOrEmpty(displayed)) displayed = string.Join(" · ", formatted);
         return scope.Parsed(new ParsedDrawingText(MarkKind.GeometricTolerance, string.Join("|", signatures), fieldsByFrame, issue),
-            "形位公差", "", "GDT", displayed, anchor, annotationIssue, bounds);
+            "形位公差", identity, "GDT", displayed, anchor, annotationIssue, bounds);
     }
 
-    private static DrawingMark? ReadRoughness(ReadScope scope, ISFSymbol symbol)
+    private static DrawingMark? ReadRoughness(ReadScope scope, ISFSymbol symbol, bool compareHistory)
     {
         var annotation = symbol.GetAnnotation() as IAnnotation;
         if (IsHidden(annotation)) return null;
@@ -335,7 +357,8 @@ internal static partial class DrawingReader
         if (fields.Count == 0) reason ??= "粗糙度符号未读到 Ra 数值。";
         string signature = $"{symbol.GetSymbol()}|{symbol.GetSymbolAllAround()}|{symbol.GetSymbolSurfaceTexture()}";
         return scope.Parsed(new ParsedDrawingText(MarkKind.Roughness, signature, fields, reason),
-            "粗糙度 Ra", "", "SURFACE", displayed, Position(annotation), AnnotationIssue(annotation),
+            "粗糙度 Ra", compareHistory ? HistoryIdentity(annotation) : "", "SURFACE", displayed,
+            Position(annotation), AnnotationIssue(annotation),
             TextBounds(annotation?.GetDisplayData() as IDisplayData));
     }
 
@@ -359,6 +382,65 @@ internal static partial class DrawingReader
         if (parsed is null) return null;
         return scope.Parsed(parsed, TextMarkName(parsed.Kind), "", "NOTE", text, Position(annotation),
             AnnotationIssue(annotation), TextBounds(data));
+    }
+
+    private static DrawingMark? ReadHistoryNote(ReadScope scope, INote note, bool titleBlock)
+    {
+        var annotation = note.GetAnnotation() as IAnnotation;
+        if (IsHidden(annotation)) return null;
+        var data = annotation?.GetDisplayData() as IDisplayData;
+        string text = note.GetText()?.Trim() ?? "";
+        string? reason = AnnotationIssue(annotation);
+        if (!ResolvedNoteText(text))
+        {
+            string displayed = DisplayText(data);
+            if (ResolvedNoteText(displayed))
+                text = displayed;
+            else
+                reason ??= HistoryTextMissing;
+        }
+        return scope.Mark(MarkKind.MixedText, titleBlock ? "标题栏文字" : "文字标注", HistoryIdentity(annotation),
+            "NOTE", "", text, MarkLayout.Single, [], Position(annotation), reason, TextBounds(data));
+    }
+
+    private static bool ResolvedNoteText(string text) => text.Length > 0 &&
+        !text.Contains("$PRP", StringComparison.OrdinalIgnoreCase) &&
+        !text.Contains("ERROR!<", StringComparison.OrdinalIgnoreCase);
+
+    private static DrawingMark? ReadHistoryTable(ReadScope scope, ITableAnnotation table,
+        CancellationToken cancellationToken)
+    {
+        const int maxCells = 4096;
+        const int maxCharacters = 16384;
+        var annotation = table.GetAnnotation() as IAnnotation;
+        if (IsHidden(annotation)) return null;
+        int rows = table.TotalRowCount, columns = table.TotalColumnCount;
+        var visibleRows = new List<string>();
+        string? reason = AnnotationIssue(annotation);
+        if (rows < 1 || columns < 1 || (long)rows * columns > maxCells)
+            reason ??= "表格的已保存结构无法完整读取。";
+        else
+        {
+            var visibleColumns = Enumerable.Range(0, columns).Where(column => !table.ColumnHidden[column]).ToArray();
+            int length = 0;
+            for (int row = 0; row < rows; row++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (table.RowHidden[row]) continue;
+                string rowText = string.Join(" | ", visibleColumns.Select(column => table.DisplayedText2[row, column, true] ?? ""));
+                length += rowText.Length + 1;
+                if (length > maxCharacters)
+                {
+                    reason ??= "表格的已保存文字超过读取范围。";
+                    break;
+                }
+                visibleRows.Add(rowText);
+            }
+        }
+        string text = string.Join("\n", visibleRows);
+        if (text.Length == 0) reason ??= HistoryTextMissing;
+        return scope.Mark(MarkKind.MixedText, "图纸表格", HistoryIdentity(annotation), $"TABLE_{table.Type}",
+            "", text, MarkLayout.Single, [], Position(annotation), reason);
     }
 
     private static IEnumerable<DrawingMark> ReadTable(ReadScope scope, ITableAnnotation table, List<PaperBox> occupied,
@@ -450,6 +532,9 @@ internal static partial class DrawingReader
 
     private static string? AnnotationIssue(IAnnotation? annotation) =>
         annotation?.IsDangling() == true ? "标注已悬空。" : null;
+
+    private static string HistoryIdentity(IAnnotation? annotation) =>
+        annotation?.GetName() is { Length: > 0 } name ? $"ANN:{name}" : "";
 
     private static List<DisplayNumber> Numbers(string text)
     {

@@ -41,9 +41,9 @@ export async function sourceDigest() {
   return hash.digest('hex');
 }
 
-export function run(command, args) {
+export function run(command, args, env = process.env) {
   return new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, { cwd: root, windowsHide: true, stdio: 'inherit' });
+    const child = spawn(command, args, { cwd: root, env, windowsHide: true, stdio: 'inherit' });
     child.on('error', reject);
     child.on('exit', (code, signal) => code === 0 ? resolveRun() : reject(new Error(`${command} ${args[0] ?? ''} failed (${signal ?? code})`)));
   });

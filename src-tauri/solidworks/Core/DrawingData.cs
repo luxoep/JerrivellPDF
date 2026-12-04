@@ -104,6 +104,8 @@ public sealed record DrawingSheet(
 
 public sealed record ViewReference(string Sheet, string View, string ModelPath, string Configuration);
 
+public sealed record DrawingView(string Sheet, string Name);
+
 public sealed record DrawingSnapshot(
     string Path,
     DrawingUnit Unit,
@@ -111,7 +113,8 @@ public sealed record DrawingSnapshot(
     IReadOnlyList<DrawingSheet> Sheets,
     IReadOnlyList<ViewReference> References,
     IReadOnlyList<DrawingMark> Marks,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<DrawingView>? HistoryViews = null);
 
 public sealed record ValidationRow(
     CheckStatus Status,

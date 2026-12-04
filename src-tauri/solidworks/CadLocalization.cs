@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 using System.Text.RegularExpressions;
 using ConversionMaster.Core;
+using ConversionMaster.SolidWorks;
 
 internal static class CadLocalization
 {
@@ -17,6 +18,9 @@ internal static class CadLocalization
         ["请选择 .SLDDRW 工程图。"] = "Choose a .SLDDRW drawing.",
         ["请选择两份不同的工程图。"] = "Choose two different drawings.",
         ["请选择英寸制原图和毫米制目标图。"] = "Choose an inch drawing as the source and a millimeter drawing as the target.",
+        ["PDM_HISTORY_UNIT: 两个版本必须使用相同且可确认的英寸或毫米单位。"] = "PDM_HISTORY_UNIT: Both versions must use the same identifiable inch or millimeter units.",
+        ["PDM_HISTORY_INPUT_CHANGED: 本次使用的图纸副本在读取期间发生变化，请重新比较。"] = "PDM_HISTORY_INPUT_CHANGED: A drawing copy changed while being read. Run the comparison again.",
+        ["PDM_VERSION_SELECTION: 请选择两个不同的签入版本，或选择本地已保存草稿。"] = "PDM_VERSION_SELECTION: Choose two different checked-in versions or a saved local draft.",
         ["请选择 .pdf 输出文件。"] = "Choose a .pdf destination.",
         ["PDF 路径不完整。"] = "The PDF path is incomplete.",
         ["输出 PDF 已存在，请选择新的文件名。"] = "The PDF already exists. Choose a different file name.",
@@ -50,6 +54,11 @@ internal static class CadLocalization
         ["连接 SOLIDWORKS，读取英制原图"] = "Connecting to SOLIDWORKS and reading the inch drawing",
         ["读取公制目标图"] = "Reading the metric drawing",
         ["匹配标注并核对换算"] = "Matching annotations and verifying conversions",
+        ["读取 PDM 签入版本"] = "Reading checked-in versions from PDM",
+        ["从 PDM 读取所选版本"] = "Reading the selected versions from PDM",
+        ["读取历史基准工程图"] = "Reading the baseline drawing revision",
+        ["读取历史目标工程图"] = "Reading the target drawing revision",
+        ["匹配已保存的图纸标注"] = "Matching saved drawing annotations",
         ["创建公制工程图校审副本"] = "Creating a review copy of the metric drawing",
         ["在公制工程图上布置旁注与图例"] = "Placing review notes and a legend on the metric drawing",
         ["保存带原生旁注的校审副本"] = "Saving the annotated drawing copy",
@@ -220,7 +229,8 @@ internal static class CadLocalization
     public static string Warning(string text) => Translated(text) ??
         (Han.IsMatch(text) ? "SOLIDWORKS reported an issue while reading this drawing." : text);
 
-    public static string Error(Exception error) => Translated(error.Message) ??
+    public static string Error(Exception error) => error is PdmHistoryException pdm ? PdmError(pdm) :
+        Translated(error.Message) ??
         (error switch
         {
             System.Runtime.InteropServices.COMException => $"SOLIDWORKS could not complete the operation (0x{error.HResult:X8}).",
@@ -231,6 +241,21 @@ internal static class CadLocalization
             _ when !Han.IsMatch(error.Message) => error.Message,
             _ => $"SOLIDWORKS could not complete the operation (0x{error.HResult:X8}). Check the drawing and try again.",
         });
+
+    private static string PdmError(PdmHistoryException error) => $"{error.Code}: " + (error.Code switch
+    {
+        "PDM_CLIENT_UNAVAILABLE" => "A compatible SOLIDWORKS PDM Professional client was not found.",
+        "PDM_NOT_LOGGED_IN" => "Sign in to SOLIDWORKS PDM in the vault view.",
+        "PDM_CONNECTION_FAILED" => "Could not connect using the existing SOLIDWORKS PDM session.",
+        "PDM_NOT_VAULT_DRAWING" => "Select a .SLDDRW drawing in a configured PDM vault view.",
+        "PDM_DRAWING_UNAVAILABLE" => "The drawing is unavailable, or this account cannot read it.",
+        "PDM_VERSION_UNAVAILABLE" => "The exact selected drawing version could not be retrieved.",
+        "PDM_DRAFT_UNAVAILABLE" => "The saved local draft is unavailable for comparison.",
+        "PDM_CHANGED_DURING_READ" => "The PDM drawing or version changed. Refresh its history and try again.",
+        "PDM_INVALID_SELECTION" => "Choose two different checked-in versions or a saved local draft.",
+        "PDM_LOCAL_IO" => "Could not read or manage the temporary drawing copies.",
+        _ => "Could not complete the SOLIDWORKS PDM operation.",
+    });
 
     private static string Clause(string text)
     {

@@ -3,13 +3,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { ArrowLeftRight, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Download, FolderOpen, LoaderCircle, PanelRightClose, PanelRightOpen, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Download, FolderOpen, History, LoaderCircle, PanelRightClose, PanelRightOpen, TriangleAlert, X } from 'lucide-react';
 import icon from '../brand/jerrivell-icon.svg';
 import packageInfo from '../../package.json';
 import { cadErrorText } from './cad-i18n';
+import { canComparePdm, defaultPdmSelection, PdmVersionControls, PdmVersionResults, previousPdmVersion } from './PdmHistoryWorkspace';
+import type { PdmComparison, PdmHistory, PdmJobKind, PdmSelection, PdmTarget } from './PdmHistoryWorkspace';
 
 type Language = 'zh-CN' | 'en-US';
 type Translate = (zh: string, en: string) => string;
+type WorkspaceMode = 'conversion' | 'history';
 type Side = 'source' | 'target';
 type Status = 'passed' | 'difference' | 'review';
 type Scope = 'all' | 'actionItems';
@@ -51,7 +54,7 @@ type ExportResult = {
   legendSheetCount: number;
 };
 type Progress = { jobId: string; message: string; messageEn?: string; percent?: number | null };
-type Operation = { kind: 'validate' | 'export'; jobId: string };
+type Operation = { kind: 'validate' | 'export' | PdmJobKind; jobId: string };
 type Notice = { severity: 'error' | 'warning' | 'info' } & (
   { text: [zh: string, en: string] } | { error: unknown }
 );
@@ -78,13 +81,20 @@ const categories = Object.keys(categoryNames) as Category[];
 const fileName = (path: string) => path.split(/[/\\]/).at(-1) || path;
 const fileKey = (path: string) => path.replaceAll('/', '\\').toLowerCase();
 const valueText = (value: string) => value?.trim() || '—';
+const emptyPdmSelection: PdmSelection = { baselineVersion: null, targetVersion: null };
 
 export default function SolidWorksCompareApp() {
   const [language, setLanguage] = useState<Language>(() =>
     new URLSearchParams(location.search).get('lang') === 'en-US' ? 'en-US' : 'zh-CN');
   const tr: Translate = useCallback((zh, en) => language === 'en-US' ? en : zh, [language]);
+  const [mode, setMode] = useState<WorkspaceMode>('conversion');
   const [files, setFiles] = useState<Files>({ source: '', target: '' });
   const [dragSide, setDragSide] = useState<Side | null>(null);
+  const [dragHistory, setDragHistory] = useState(false);
+  const [pdmPath, setPdmPath] = useState('');
+  const [pdmHistory, setPdmHistory] = useState<PdmHistory | null>(null);
+  const [pdmSelection, setPdmSelection] = useState<PdmSelection>(emptyPdmSelection);
+  const [pdmReport, setPdmReport] = useState<PdmComparison | null>(null);
   const [ready, setReady] = useState(false);
   const [connectionError, setConnectionError] = useState(false);
   const [pollAttempt, setPollAttempt] = useState(0);
@@ -107,6 +117,7 @@ export default function SolidWorksCompareApp() {
   const closing = useRef(false);
   const requestingCancel = useRef(false);
   const slots = useRef<Record<Side, HTMLButtonElement | null>>({ source: null, target: null });
+  const historySlot = useRef<HTMLButtonElement>(null);
   const resultScroll = useRef<HTMLDivElement>(null);
   const evidenceToggle = useRef<HTMLButtonElement>(null);
   const filesRef = useRef(files);
@@ -161,6 +172,16 @@ export default function SolidWorksCompareApp() {
     setCategory('all');
   }
 
+  const selectMode = (next: WorkspaceMode) => {
+    if (next === mode || active.current || activeDialog.current || closing.current) return;
+    setMode(next);
+    setDragSide(null);
+    setDragHistory(false);
+    setNotice(null);
+    resetResult();
+    setPdmReport(null);
+  };
+
   const setFile = (side: Side, path: string) => {
     if (active.current || closing.current) return;
     if (!/\.slddrw$/i.test(path)) {
@@ -211,6 +232,28 @@ export default function SolidWorksCompareApp() {
     }
   };
 
+  const selectPdmFile = async () => {
+    if (!ready || active.current || activeDialog.current || closing.current) return;
+    activeDialog.current = true;
+    setDialogOpen(true);
+    let path: string | string[] | null;
+    try {
+      path = await open({
+        directory: false,
+        multiple: false,
+        title: tr('选择 PDM 工程图', 'Choose PDM drawing'),
+        filters: [{ name: 'SOLIDWORKS .SLDDRW', extensions: ['slddrw'] }],
+      });
+    } catch (error) {
+      if (mounted.current) setNotice({ severity: 'error', error });
+      return;
+    } finally {
+      activeDialog.current = false;
+      if (mounted.current) setDialogOpen(false);
+    }
+    if (mounted.current && typeof path === 'string') await loadPdmHistory(path);
+  };
+
   const close = async () => {
     if (closing.current) return;
     if (active.current || activeDialog.current) {
@@ -229,8 +272,8 @@ export default function SolidWorksCompareApp() {
     }
   };
 
-  const eventHandlers = useRef({ setFile, close });
-  eventHandlers.current = { setFile, close };
+  const eventHandlers = useRef({ setFile, close, loadPdmHistory, mode });
+  eventHandlers.current = { setFile, close, loadPdmHistory, mode };
   useEffect(() => {
     let disposed = false;
     const unlisten: (() => void)[] = [];
@@ -247,15 +290,31 @@ export default function SolidWorksCompareApp() {
       if (disposed) return;
       if (payload.type === 'leave' || active.current || activeDialog.current || closing.current) {
         setDragSide(null);
+        setDragHistory(false);
         return;
       }
       const x = payload.position.x / window.devicePixelRatio;
       const y = payload.position.y / window.devicePixelRatio;
-      const sides: Side[] = ['source', 'target'];
-      const side = sides.find(name => {
-        const bounds = slots.current[name]?.getBoundingClientRect();
+      const containsPosition = (element: HTMLButtonElement | null) => {
+        const bounds = element?.getBoundingClientRect();
         return bounds && x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
-      }) ?? null;
+      };
+      if (eventHandlers.current.mode === 'history') {
+        const overHistory = Boolean(containsPosition(historySlot.current));
+        if (payload.type !== 'drop') {
+          setDragHistory(overHistory);
+          return;
+        }
+        setDragHistory(false);
+        if (overHistory && payload.paths.length === 1) void eventHandlers.current.loadPdmHistory(payload.paths[0]);
+        else setNotice({
+          severity: 'error',
+          text: ['请将一份 .SLDDRW 拖到 PDM 工程图位置。', 'Drop one .SLDDRW onto the PDM drawing slot.'],
+        });
+        return;
+      }
+      const sides: Side[] = ['source', 'target'];
+      const side = sides.find(name => containsPosition(slots.current[name])) ?? null;
       if (payload.type !== 'drop') {
         setDragSide(side);
         return;
@@ -299,8 +358,63 @@ export default function SolidWorksCompareApp() {
     if (!mounted.current || active.current !== job) return;
     const details = error instanceof Error ? error.message : String(error);
     setNotice(details.includes('CAD_CANCELLED')
-      ? { severity: 'info', text: ['已取消验证，可以重新开始。', 'Validation cancelled. You can start again.'] }
+      ? { severity: 'info', text: job.kind === 'pdm_history' ? ['已取消读取版本。', 'Version lookup cancelled.'] :
+        job.kind === 'pdm_compare' ? ['已取消版本对比。', 'Version comparison cancelled.'] :
+          ['已取消验证，可以重新开始。', 'Validation cancelled. You can start again.'] }
       : { severity: 'error', error });
+  };
+
+  async function loadPdmHistory(path: string) {
+    if (!ready || active.current || activeDialog.current || closing.current) return;
+    if (!/\.slddrw$/i.test(path)) {
+      setNotice({ severity: 'error', text: ['请选择 .SLDDRW 工程图。', 'Choose a .SLDDRW drawing.'] });
+      return;
+    }
+    const job = start('pdm_history');
+    setPdmPath(path);
+    setPdmHistory(null);
+    setPdmSelection(emptyPdmSelection);
+    setPdmReport(null);
+    try {
+      const result = await cadCall<PdmHistory>('pdm_history', { path, jobId: job.jobId, language });
+      if (mounted.current && active.current === job) {
+        setPdmHistory(result);
+        setPdmSelection(defaultPdmSelection(result));
+      }
+    } catch (error) {
+      jobError(job, error);
+    } finally {
+      finish(job);
+    }
+  }
+
+  const selectPdmBaseline = (baselineVersion: number | null) => {
+    setPdmSelection(selection => ({ ...selection, baselineVersion }));
+    setPdmReport(null);
+    setNotice(null);
+  };
+
+  const selectPdmTarget = (targetVersion: PdmTarget | null) => {
+    if (!pdmHistory) return;
+    setPdmSelection({ baselineVersion: previousPdmVersion(pdmHistory, targetVersion), targetVersion });
+    setPdmReport(null);
+    setNotice(null);
+  };
+
+  const comparePdm = async () => {
+    if (!ready || active.current || activeDialog.current || closing.current || !pdmPath || !pdmHistory || !canComparePdm(pdmHistory, pdmSelection)) return;
+    const job = start('pdm_compare');
+    setPdmReport(null);
+    try {
+      const result = await cadCall<PdmComparison>('pdm_compare', {
+        path: pdmPath, drawingToken: pdmHistory.drawingToken, ...pdmSelection, jobId: job.jobId, language,
+      });
+      if (mounted.current && active.current === job) setPdmReport(result);
+    } catch (error) {
+      jobError(job, error);
+    } finally {
+      finish(job);
+    }
   };
 
   const validate = async () => {
@@ -321,7 +435,7 @@ export default function SolidWorksCompareApp() {
 
   const cancel = async () => {
     const job = active.current;
-    if (job?.kind !== 'validate' || requestingCancel.current) return;
+    if (!job || job.kind === 'export' || requestingCancel.current) return;
     requestingCancel.current = true;
     setCancelling(true);
     try {
@@ -392,6 +506,7 @@ export default function SolidWorksCompareApp() {
   const progressText = progress && (language === 'en-US'
     ? progress.messageEn ?? cadErrorText(progress.message, language)
     : progress.message);
+  const pdmOperation = operation?.kind === 'pdm_history' || operation?.kind === 'pdm_compare' ? operation.kind : null;
   const missingLegends = receipt ? Math.max(0, receipt.sheetCount - receipt.legendSheetCount) : 0;
   const changePage = (value: number) => {
     setPage(value);
@@ -432,6 +547,16 @@ export default function SolidWorksCompareApp() {
       <header className="cad-header">
         <span className="cad-brand"><img src={icon} alt="" />Jerrivell PDF</span>
         <h1 className="cad-header-title">{tr('SOLIDWORKS 图纸核对', 'SOLIDWORKS Drawing Review')}</h1>
+        <div className="cad-mode-selector" role="group" aria-label={tr('核对模式', 'Review mode')}>
+          <button type="button" className="cad-mode-button" data-mode="conversion" aria-pressed={mode === 'conversion'}
+            disabled={disabled} onClick={() => selectMode('conversion')}>
+            <ArrowLeftRight size={13} aria-hidden="true" />{tr('英寸转毫米', 'Inch to millimeter')}
+          </button>
+          <button type="button" className="cad-mode-button" data-mode="history" aria-pressed={mode === 'history'}
+            disabled={disabled} onClick={() => selectMode('history')}>
+            <History size={14} aria-hidden="true" />{tr('PDM 历史版本', 'PDM version history')}
+          </button>
+        </div>
         <div className="cad-header-actions">
           <span className="cad-version" title={tr('Jerrivell PDF 版本', 'Jerrivell PDF version')}>{packageInfo.releaseLabel}</span>
           <button className="cad-language" type="button" aria-label={tr('切换到英语', 'Switch to Chinese')} onClick={() => setLanguage(language === 'zh-CN' ? 'en-US' : 'zh-CN')}>{language === 'zh-CN' ? 'English' : '简体中文'}</button>
@@ -440,7 +565,11 @@ export default function SolidWorksCompareApp() {
       </header>
 
       <div className="cad-body">
-        <div className="cad-workbar">
+        {mode === 'history' ? <PdmVersionControls tr={tr} language={language} path={pdmPath} history={pdmHistory}
+          selection={pdmSelection} ready={ready} disabled={disabled} activeKind={pdmOperation} cancelling={cancelling}
+          dragging={dragHistory} slotRef={historySlot} onSelectFile={() => void selectPdmFile()}
+          onRefresh={() => void loadPdmHistory(pdmPath)} onBaseline={selectPdmBaseline} onTarget={selectPdmTarget}
+          onCompare={() => void comparePdm()} onCancel={() => void cancel()} /> : <div className="cad-workbar">
           <section className="cad-files" aria-label={tr('工程图文件', 'Drawing files')}>
             {fileSlot('source')}
             <button type="button" className="cad-button cad-swap" aria-label={tr('互换文件', 'Swap drawings')} title={tr('互换英制与公制文件', 'Swap inch and metric drawings')} disabled={!validPair || disabled} onClick={swap}>
@@ -468,13 +597,14 @@ export default function SolidWorksCompareApp() {
               </button>
             </div>
           </section>
-        </div>
+        </div>}
 
         {operation && <div className="cad-progress" role="status" aria-live="polite">
-          <span>{cancelling ? tr('正在等待 SOLIDWORKS 停止当前步骤…', 'Waiting for SOLIDWORKS to stop the current step…') :
-            progressText || (operation.kind === 'validate'
-              ? tr('正在准备验证…', 'Preparing validation…')
-              : tr('正在准备公制图校审 PDF…', 'Preparing the metric drawing PDF…'))}
+          <span>{cancelling ? tr('正在等待当前步骤停止…', 'Waiting for the current step to stop…') :
+            progressText || (pdmOperation === 'pdm_history' ? tr('正在读取 PDM 历史版本…', 'Reading PDM version history…') :
+              pdmOperation === 'pdm_compare' ? tr('正在准备版本对比…', 'Preparing the version comparison…') :
+                operation.kind === 'validate' ? tr('正在准备验证…', 'Preparing validation…') :
+                  tr('正在准备公制图校审 PDF…', 'Preparing the metric drawing PDF…'))}
           </span>
           <progress aria-label={tr('操作进度', 'Operation progress')} max={100} value={progress?.percent ?? undefined} />
         </div>}
@@ -511,7 +641,8 @@ export default function SolidWorksCompareApp() {
           <ul>{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
         </details>}
 
-        <section className="cad-panel cad-results" aria-labelledby="cad-results-heading">
+        {mode === 'history' ? <PdmVersionResults key={pdmReport ? `${pdmReport.baselineHash}:${pdmReport.targetHash}` : 'empty'}
+          tr={tr} language={language} path={pdmPath} report={pdmReport} /> : <section className="cad-panel cad-results" aria-labelledby="cad-results-heading">
           <div className="cad-panel-bar">
             <div className="cad-result-summary">
               <h2 id="cad-results-heading">{tr('验证结果', 'Validation results')}</h2>
@@ -618,7 +749,7 @@ export default function SolidWorksCompareApp() {
                 <button type="button" className="cad-icon-button" aria-label={tr('下一页结果', 'Next results page')} disabled={displayPage + 1 >= pageCount} onClick={() => changePage(displayPage + 1)}><ChevronRight size={17} /></button>
               </div>}
           </div>}
-        </section>
+        </section>}
       </div>
     </main>
   );

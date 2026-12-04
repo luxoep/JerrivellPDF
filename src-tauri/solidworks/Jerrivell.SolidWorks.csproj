@@ -9,18 +9,33 @@
     <SolidWorksApiDir Condition="'$(SolidWorksApiDir)' == ''">$(SOLIDWORKS_API_DIR)</SolidWorksApiDir>
     <SolidWorksApiDir Condition="'$(SolidWorksApiDir)' == '' and Exists('$(ProgramFiles)\SOLIDWORKS Corp\SOLIDWORKS (2)\api\redist\SolidWorks.Interop.sldworks.dll')">$(ProgramFiles)\SOLIDWORKS Corp\SOLIDWORKS (2)\api\redist</SolidWorksApiDir>
     <SolidWorksApiDir Condition="'$(SolidWorksApiDir)' == ''">$(ProgramFiles)\SOLIDWORKS Corp\SOLIDWORKS\api\redist</SolidWorksApiDir>
+    <PdmApiDir Condition="'$(PdmApiDir)' == ''">$(SOLIDWORKS_PDM_API_DIR)</PdmApiDir>
+    <PdmApiDir Condition="'$(PdmApiDir)' == '' and Exists('$(ProgramFiles)\SOLIDWORKS Corp\SOLIDWORKS PDM (2)\EPDM.Interop.epdm.dll')">$(ProgramFiles)\SOLIDWORKS Corp\SOLIDWORKS PDM (2)</PdmApiDir>
+    <PdmApiDir Condition="'$(PdmApiDir)' == '' and Exists('$(ProgramFiles)\SOLIDWORKS Corp\SOLIDWORKS PDM\EPDM.Interop.epdm.dll')">$(ProgramFiles)\SOLIDWORKS Corp\SOLIDWORKS PDM</PdmApiDir>
+    <DefineConstants Condition="'$(PdmApiDir)' != '' and Exists('$(PdmApiDir)\EPDM.Interop.epdm.dll')">$(DefineConstants);PDM_INTEROP</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="PdmArchiveBridge/**/*.cs" />
     <Reference Include="SolidWorks.Interop.sldworks" HintPath="$(SolidWorksApiDir)\SolidWorks.Interop.sldworks.dll" EmbedInteropTypes="false" Private="false" />
     <Reference Include="SolidWorks.Interop.swconst" HintPath="$(SolidWorksApiDir)\SolidWorks.Interop.swconst.dll" EmbedInteropTypes="false" Private="false" />
+    <Reference Include="EPDM.Interop.epdm" HintPath="$(PdmApiDir)\EPDM.Interop.epdm.dll" EmbedInteropTypes="false" Private="false"
+               Condition="'$(PdmApiDir)' != '' and Exists('$(PdmApiDir)\EPDM.Interop.epdm.dll')" />
   </ItemGroup>
   <Target Name="CheckSolidWorksInterop" BeforeTargets="ResolveAssemblyReferences"
           Condition="!Exists('$(SolidWorksApiDir)\SolidWorks.Interop.sldworks.dll') or !Exists('$(SolidWorksApiDir)\SolidWorks.Interop.swconst.dll')">
     <Error Text="Set SOLIDWORKS_API_DIR to a local SOLIDWORKS 2026 api\redist directory." />
   </Target>
+  <Target Name="CheckPdmInterop" BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(PdmApiDir)' != '' and !Exists('$(PdmApiDir)\EPDM.Interop.epdm.dll')">
+    <Error Text="Set SOLIDWORKS_PDM_API_DIR to a local PDM Professional API directory containing EPDM.Interop.epdm.dll." />
+  </Target>
   <Target Name="ExcludeVendorInteropFromPublish" AfterTargets="ComputeFilesToPublish">
     <ItemGroup>
-      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'SolidWorks.Interop.sldworks' or '%(Filename)' == 'SolidWorks.Interop.swconst'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'SolidWorks.Interop.sldworks' or '%(Filename)' == 'SolidWorks.Interop.swconst' or '%(Filename)' == 'EPDM.Interop.epdm'" />
     </ItemGroup>
   </Target>
 </Project>

@@ -25,8 +25,26 @@ const englishErrors = new Map<string, string>([
   ['SOLIDWORKS 请求超过大小限制。', 'The SOLIDWORKS request exceeds the size limit.'],
 ]);
 
+const pdmErrors = new Map<string, [string, string]>([
+  ['PDM_CLIENT_UNAVAILABLE', ['未找到可用的 SOLIDWORKS PDM Professional 客户端。', 'A SOLIDWORKS PDM Professional client is unavailable.']],
+  ['PDM_NOT_VAULT_DRAWING', ['请选择本机 PDM 库视图中的 .SLDDRW 工程图。', 'Choose a .SLDDRW drawing from a local PDM vault view.']],
+  ['PDM_NOT_LOGGED_IN', ['请先在文件资源管理器中登录 PDM 库，然后刷新历史。', 'Sign in to the PDM vault in File Explorer, then refresh the history.']],
+  ['PDM_CONNECTION_FAILED', ['无法连接 PDM 库。请检查客户端连接状态后重试。', 'Could not connect to the PDM vault. Check the client connection and try again.']],
+  ['PDM_DRAWING_UNAVAILABLE', ['无法从 PDM 读取此图纸。请检查文件位置和读取权限。', 'Could not read this drawing from PDM. Check its location and your read permissions.']],
+  ['PDM_VERSION_UNAVAILABLE', ['无法从 PDM 取到所选版本。请刷新历史并检查归档访问权限。', 'The selected version could not be retrieved from PDM. Refresh the history and check archive access.']],
+  ['PDM_DRAFT_UNAVAILABLE', ['无法读取本地已保存草稿。请确认图纸由你签出并已保存在本机。', 'The saved local draft is unavailable. Check that you have the drawing checked out and saved on this computer.']],
+  ['PDM_CHANGED_DURING_READ', ['读取期间图纸版本发生变化。请刷新历史并重新对比。', 'The drawing version changed during reading. Refresh the history and compare again.']],
+  ['PDM_LOCAL_IO', ['无法在本机暂存 PDM 图纸版本。请检查临时文件夹和磁盘空间。', 'Could not stage the PDM drawing versions. Check the temporary folder and available disk space.']],
+  ['PDM_INVALID_SELECTION', ['请选择可用的基准版本和另一目标版本。', 'Choose an available baseline and a different target version.']],
+  ['PDM_VERSION_SELECTION', ['请选择可用的基准版本和另一目标版本。', 'Choose an available baseline and a different target version.']],
+  ['PDM_HISTORY_UNIT', ['无法确认两版使用相同的英寸或毫米单位。', 'The two versions could not be confirmed to use identical inch or millimeter units.']],
+]);
+
 export function cadErrorText(error: unknown, language: 'en-US' | 'zh-CN'): string {
   const text = (error instanceof Error ? error.message : typeof error === 'string' ? error : '').trim();
+  const pdmCode = /^PDM_[A-Z_]+\b/u.exec(text)?.[0];
+  const pdmMessage = pdmCode ? pdmErrors.get(pdmCode) : undefined;
+  if (pdmMessage) return pdmMessage[language === 'en-US' ? 1 : 0];
   if (language === 'zh-CN') return text || '无法完成图纸校审操作。';
   const known = englishErrors.get(text);
   if (known) return known;
