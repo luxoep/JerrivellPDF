@@ -27,12 +27,24 @@ fn native_text_edits_preserve_cmyk_and_special_colors() {
     let font = pdf.add_object(dictionary! {
         "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
     });
+    let mask = pdf.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 300.into(), 400.into()],
+            "Group" => dictionary! { "S" => "Transparency", "CS" => "DeviceGray", "I" => true },
+            "Resources" => Dictionary::new(),
+        },
+        b"0.5 g 0 0 300 400 re f".to_vec(),
+    ));
     let content = pdf.add_object(Stream::new(
         Dictionary::new(),
-        b"0 0 0 0 k 0 0 300 400 re f
+        b"0 0 0 1 k 0 0 0 .1 scn 0 0 0 0 sc 0 0 300 400 re f
           q /Palette cs 1 scn 0 320 300 80 re f Q
+          q /Fade gs 0 1 1 0 k 0 125 300 45 re f Q
+          q 1.2 0 0 1.2 2 5 cm 5 16 105 45 re W n /Gradient sh Q
+          q 70 0 0 24 4 90 cm BI /W 1 /H 1 /BPC 8 /CS /RGB ID \x00\xff\x00 EI Q
           1 1 1 rg BT /F1 22 Tf 25 351 Td (Fixture title) Tj ET
-          0 0 0 1 K 2 w 10 100 m 290 100 l S
+          0 0 0 1 K 0 0 1 0 SC 1 0 1 0 SCN 2 w 10 100 m 290 100 l S
           0 0 0 1 k BT /F1 22 Tf 25 200 Td (Fixture body) Tj ET"
             .to_vec(),
     ));
@@ -42,6 +54,20 @@ fn native_text_edits_preserve_cmyk_and_special_colors() {
             "Font" => dictionary! { "F1" => font },
             "ColorSpace" => dictionary! {
                 "Palette" => vec!["Indexed".into(), "DeviceRGB".into(), 1.into(), Object::string_literal(vec![255, 255, 255, 140, 210, 94])],
+            },
+            "ExtGState" => dictionary! {
+                "Fade" => dictionary! { "Type" => "ExtGState", "SMask" => dictionary! { "S" => "Luminosity", "G" => mask, "BC" => vec![0.into()] } },
+            },
+            "Shading" => dictionary! {
+                "Gradient" => dictionary! {
+                    "ShadingType" => 2, "ColorSpace" => "DeviceRGB",
+                    "Coords" => vec![5.into(), 0.into(), 110.into(), 0.into()],
+                    "Function" => dictionary! {
+                        "FunctionType" => 2, "Domain" => vec![0.into(), 1.into()],
+                        "C0" => vec![1.into(), 0.into(), 0.into()],
+                        "C1" => vec![0.into(), 0.into(), 1.into()], "N" => 1,
+                    },
+                },
             },
         },
         "Contents" => content,
@@ -67,6 +93,15 @@ fn native_text_edits_preserve_cmyk_and_special_colors() {
         .find(|object| object.text.as_deref() == Some("Fixture title"))
         .unwrap();
     let baseline = engine.render_image(&page, 760).unwrap().to_rgb8();
+    assert_eq!(baseline.get_pixel(40, 400).0, [255, 255, 255]);
+    assert_eq!(baseline.get_pixel(40, 750).0, [0, 255, 0]);
+    let gradient_sample = baseline.get_pixel(40, 910).0;
+    assert!(gradient_sample[0] > 200 && gradient_sample[1] == 0 && gradient_sample[2] > 0);
+    let mask_sample = baseline.get_pixel(40, 640).0;
+    assert!(
+        mask_sample[0] > 225 && (100..220).contains(&mask_sample[1]),
+        "the source soft mask must be visible: {mask_sample:?}"
+    );
     let mut recolored = page.clone();
     recolored.content_edits = serde_json::from_value(json!([{
         "objectIndex": title.object_index, "fingerprint": title.fingerprint, "fillColor": "#ff1133",
@@ -94,9 +129,25 @@ fn native_text_edits_preserve_cmyk_and_special_colors() {
     let revised = engine
         .commit_line_preview(preview["token"].as_str().unwrap())
         .unwrap();
+    let mut decorated = recolored.clone();
+    decorated.decorations.push(PageDecoration {
+        id: "footer".into(),
+        kind: "number".into(),
+        text: "1".into(),
+        font_family: None,
+        font_size: 10.0,
+        color: "#222222".into(),
+        opacity: 1.0,
+        angle: 0.0,
+        x: 0.9,
+        y: 0.93,
+        alignment: "center".into(),
+    });
+    let decorated_raster = engine.render_image(&decorated, 760).unwrap().to_rgb8();
     for (name, plan, edited) in [
         ("recolor.pdf", recolored, recolored_raster),
         ("line.pdf", reference(&revised, 0, 0), revised_raster),
+        ("decorated.pdf", decorated, decorated_raster),
     ] {
         let path = temp.path().join(name);
         engine
@@ -111,7 +162,11 @@ fn native_text_edits_preserve_cmyk_and_special_colors() {
                 .to_rgb8()
         );
         for y in 0..edited.height() {
-            assert_eq!(edited.get_pixel(40, y), baseline.get_pixel(40, y));
+            assert_eq!(
+                edited.get_pixel(40, y),
+                baseline.get_pixel(40, y),
+                "{name}: background at row {y}"
+            );
         }
         assert_ne!(
             edited, baseline,

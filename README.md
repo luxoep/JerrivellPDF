@@ -3,13 +3,17 @@
 
 A local, open-source Windows PDF workspace for everyday documents and mechanical drawings. Read, edit, print and compare PDFs on your device.
 
-[English](#english) · [简体中文](#简体中文) · [Latest stable release / 最新稳定版](https://github.com/luxoep/JerrivellPDF/releases/latest)
+[English](#english) · [简体中文](#简体中文) · [Stable installer / 稳定版安装包](installers/) · [Tagged releases / 已归档发行版](https://github.com/luxoep/JerrivellPDF/releases)
 
 ## English
 
 **Stable PDF workspace.** This is the `main` branch for PDF editing, printing and PDF drawing comparison. Native SOLIDWORKS drawing review is available in the A-series trial builds. [Development branches](docs/BRANCHES.md) · [SOLIDWORKS trial installers](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review/installers)
 
-### Published stable release 0.16.1
+### 0.16.2 · Preserve PDF backgrounds during text edits
+
+Page backgrounds and existing vector colors are preserved when recoloring original text, previewing text-line edits or saving the edited PDF. Single-page regression tests cover CMYK, Indexed colors, transparency, gradients and inline images. The editor reports an error when it cannot preserve an inline image. [Download 0.16.2 for Windows x64](installers/)
+
+### 0.16.1 · Tagged release
 
 - Selection outlines stay one CSS pixel wide at any supported zoom, including page crop and drawing comparison guides.
 - Selection outlines stay thin and consistent across zoom levels and portrait or landscape previews. Polygon vertices stay round and selected content remains clear.
@@ -23,7 +27,7 @@ The current `main` source can include fixes newer than the published installer. 
 ### Download and open
 
 1. Install the [Microsoft Edge WebView2 Evergreen Runtime (x64)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) if it is missing. The installer expects the runtime to be present.
-2. Download and run the Windows x64 installer. Check its SHA-256 against the file on the release page. The installer is unsigned. [Download 0.16.1 for Windows x64](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe)
+2. Download and run the unsigned Windows x64 installer. The installer directory provides the SHA-256 checksum. [Stable installer downloads](installers/)
 3. Open **Jerrivell PDF** from the Windows Start menu. The installed app runs independently of the development toolchain.
 
 ### Work with PDFs
@@ -56,7 +60,11 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 
 **稳定版 PDF 工作台。** `main` 维护 PDF 编辑、打印及 PDF 图纸对比。原生 SOLIDWORKS 图纸核对可通过 A 系列试用版体验。[分支维护说明](docs/BRANCHES.md#简体中文) · [SOLIDWORKS 试用安装包](https://github.com/luxoep/JerrivellPDF/tree/feature/solidworks-drawing-review/installers)
 
-### 已发布的稳定版 0.16.1
+### 0.16.2 · 修复原文编辑黑底
+
+给原文改色、预览文字行修改和另存为 PDF 时，保留原页面背景和已有矢量颜色。单页回归测试涵盖 CMYK、索引色、透明度、渐变和内嵌图片。无法保留内嵌图片时，编辑器会提示错误。[下载 Windows x64 稳定版 0.16.2](installers/)
+
+### 0.16.1 · 已归档发行版
 
 - 选区边框固定为 1 CSS 像素，覆盖页面裁剪及图纸对比等工具。
 - 横纵预览和不同缩放下，选区轮廓保持细且一致；多边形顶点保持圆形，选中内容清晰可见。
@@ -70,7 +78,7 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 ### 下载并打开
 
 1. 如本机缺少运行环境，先安装 [Microsoft Edge WebView2 Evergreen Runtime（x64）](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。安装器使用系统已有的运行环境。
-2. 下载并运行 Windows x64 安装包。可用发布页提供的 SHA-256 核对文件。安装包尚未签名。[下载 0.16.1 Windows x64 安装包](https://github.com/luxoep/JerrivellPDF/releases/download/v0.16.1/Jerrivell.PDF_0.16.1_x64-setup.exe)
+2. 下载并运行尚未签名的 Windows x64 安装包。安装包目录提供 SHA-256 校验值。[稳定版安装包](installers/)
 3. 从 Windows 开始菜单打开 **Jerrivell PDF**。安装后的程序可独立运行，无需配置开发工具链。
 
 ### 常用操作

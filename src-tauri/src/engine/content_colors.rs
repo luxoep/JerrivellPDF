@@ -2,6 +2,7 @@
 use super::*;
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
+use std::collections::HashSet;
 
 const TAG: &[u8] = b"JerrivellPreserveColor";
 const CONTENT_LIMIT: usize = 32 * 1024 * 1024;
@@ -16,11 +17,13 @@ struct Color<'a> {
 struct PaintColors<'a> {
     fill: Color<'a>,
     stroke: Color<'a>,
+    soft_mask: Option<&'a Operation>,
 }
 
 struct ColorOperators {
     fill: Vec<Operation>,
     stroke: Vec<Operation>,
+    soft_mask: Option<Operation>,
 }
 
 pub(super) struct ContentColors(Vec<ColorOperators>);
@@ -120,17 +123,51 @@ fn update_color<'a>(color: &mut Color<'a>, operation: &'a Operation) {
                 value: None,
             };
         }
-        "sc" | "SC" | "scn" | "SCN" if color.space.is_some() => color.value = Some(operation),
+        // A prior k/K also selects DeviceCMYK, without a separate cs/CS.
+        "sc" | "SC" | "scn" | "SCN" if color.space.is_some() || color.value.is_some() => {
+            color.value = Some(operation)
+        }
         _ => {}
     }
 }
 
 fn instructions(color: Color<'_>) -> Vec<Operation> {
-    [color.space, color.value]
+    match (color.space, color.value) {
+        (Some(space), value) => std::iter::once(space).chain(value).cloned().collect(),
+        (None, Some(value)) => {
+            // Bundle the implicit CMYK space with its most recent components.
+            let operator = match value.operator.as_str() {
+                "sc" | "scn" => "k",
+                "SC" | "SCN" => "K",
+                operator => operator,
+            };
+            vec![Operation::new(operator, value.operands.clone())]
+        }
+        (None, None) => Vec::new(),
+    }
+}
+
+fn soft_mask_names(document: &Document, page: ObjectId) -> Result<HashSet<Vec<u8>>, String> {
+    let resources =
+        super::content_artwork::inherited(document, page, b"Resources").map_err(color_error)?;
+    let states = resources
+        .and_then(|resources| resources.as_dict().ok())
+        .and_then(|resources| resources.get_deref(b"ExtGState", document).ok())
+        .and_then(|states| states.as_dict().ok());
+    Ok(states
         .into_iter()
-        .flatten()
-        .cloned()
-        .collect()
+        .flat_map(|states| states.iter())
+        .filter_map(|(name, state)| {
+            document
+                .dereference(state)
+                .ok()?
+                .1
+                .as_dict()
+                .ok()?
+                .has(b"SMask")
+                .then(|| name.clone())
+        })
+        .collect())
 }
 
 impl ContentColors {
@@ -141,24 +178,28 @@ impl ContentColors {
         let (mut document, page) = read_document(bytes)?;
         let ids = document.get_page_contents(page);
         let mut streams = Vec::with_capacity(ids.len());
-        let mut needs_tags = false;
+        let mut needs_preparation = false;
         let mut remaining = CONTENT_LIMIT;
         for id in &ids {
             let stream = read_stream(&document, *id, remaining)?;
             remaining = remaining.saturating_sub(stream.len());
-            needs_tags |= stream
+            needs_preparation |= stream
                 .split(|byte| byte.is_ascii_whitespace() || b"\0()<>[]{}/%".contains(byte))
-                .any(|token| matches!(token, b"k" | b"K" | b"cs" | b"CS"));
+                .any(|token| matches!(token, b"k" | b"K" | b"cs" | b"CS" | b"BI" | b"sh" | b"gs"));
             streams.push(stream);
         }
-        if !needs_tags {
+        if !needs_preparation {
             return Ok(None);
         }
 
-        let contents: Vec<_> = streams
+        let mut contents: Vec<_> = streams
             .iter()
             .map(|stream| Content::decode_strict(stream).map_err(color_error))
             .collect::<Result<_, _>>()?;
+        let preserved_artwork =
+            super::content_artwork::preserve_artwork(&mut document, page, &mut contents)
+                .map_err(color_error)?;
+        let soft_masks = soft_mask_names(&document, page)?;
         let mut slots = Vec::new();
         let mut current = PaintColors::default();
         let mut saved = Vec::new();
@@ -183,6 +224,13 @@ impl ContentColors {
                         update_color(&mut current.stroke, operation);
                         (false, false)
                     }
+                    "gs" => {
+                        if matches!(operation.operands.as_slice(), [Object::Name(name)] if soft_masks.contains(name))
+                        {
+                            current.soft_mask = Some(operation);
+                        }
+                        (false, false)
+                    }
                     "Tj" | "TJ" | "'" | "\"" | "Do" | "B" | "B*" | "b" | "b*" => (true, true),
                     "f" | "F" | "f*" => (true, false),
                     "S" | "s" => (false, true),
@@ -202,8 +250,14 @@ impl ContentColors {
                     } else {
                         Vec::new()
                     },
+                    soft_mask: if fill || stroke {
+                        current.soft_mask.cloned()
+                    } else {
+                        None
+                    },
                 };
-                if colors.fill.is_empty() && colors.stroke.is_empty() {
+                if colors.fill.is_empty() && colors.stroke.is_empty() && colors.soft_mask.is_none()
+                {
                     tagged.push(operation.clone());
                 } else {
                     tagged.push(Operation::new(
@@ -217,7 +271,7 @@ impl ContentColors {
             }
             tagged_streams.push(tagged);
         }
-        if slots.is_empty() {
+        if slots.is_empty() && !preserved_artwork {
             return Ok(None);
         }
         let contents = tagged_streams
@@ -230,6 +284,11 @@ impl ContentColors {
 
     pub(super) fn restore(self, bytes: &[u8]) -> Result<Vec<u8>, String> {
         let (mut document, page) = read_document(bytes)?;
+        let soft_masks = if self.0.iter().any(|colors| colors.soft_mask.is_some()) {
+            soft_mask_names(&document, page)?
+        } else {
+            HashSet::new()
+        };
         let mut remaining = CONTENT_LIMIT;
         let mut streams = Vec::new();
         for id in document.get_page_contents(page) {
@@ -267,6 +326,13 @@ impl ContentColors {
                 // its temporary tags removed.
                 if tagged.first().is_some_and(|op| op.operator == "q") {
                     restored.push(tagged[0].clone());
+                    if let Some(mask) = &colors.soft_mask {
+                        if !matches!(mask.operands.as_slice(), [Object::Name(name)] if soft_masks.contains(name))
+                        {
+                            return Err(color_error("原页面的透明蒙版资源无法保留。"));
+                        }
+                        restored.push(mask.clone());
+                    }
                     if !tagged.iter().any(|op| {
                         matches!(op.operator.as_str(), "g" | "rg" | "k" | "cs" | "sc" | "scn")
                     }) {
