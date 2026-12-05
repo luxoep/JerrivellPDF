@@ -18,18 +18,32 @@ struct PaintColors<'a> {
     fill: Color<'a>,
     stroke: Color<'a>,
     soft_mask: Option<&'a Operation>,
+    character_spacing: f32,
 }
 
 struct ColorOperators {
     fill: Vec<Operation>,
     stroke: Vec<Operation>,
     soft_mask: Option<Operation>,
+    character_spacing: f32,
 }
 
 pub(super) struct ContentColors(Vec<ColorOperators>);
 
 fn color_error(message: impl std::fmt::Display) -> String {
-    format!("CONTENT_INVALID: 无法保留本页的原始颜色：{message}")
+    format!("CONTENT_INVALID: 无法保留本页的原始颜色或字距：{message}")
+}
+
+fn is_text_show(operator: &str) -> bool {
+    matches!(operator, "Tj" | "TJ" | "'" | "\"")
+}
+
+fn character_spacing(operand: Option<&Object>) -> Result<f32, String> {
+    let value = operand
+        .and_then(|value| value.as_float().ok())
+        .filter(|value| value.is_finite())
+        .ok_or_else(|| color_error("原文字距指令无效。"))?;
+    Ok(value)
 }
 
 fn read_document(bytes: &[u8]) -> Result<(Document, ObjectId), String> {
@@ -172,8 +186,8 @@ fn soft_mask_names(document: &Document, page: ObjectId) -> Result<HashSet<Vec<u8
 
 impl ContentColors {
     /// PDFium currently serializes only RGB/gray object colors when it regenerates
-    /// a dirty stream. Mark affected paint operations so their original color
-    /// settings can be restored on the same objects after native editing.
+    /// a dirty stream and omits Tc. Mark affected paint operations so their
+    /// color and character spacing can be restored after native editing.
     pub(super) fn prepare(bytes: &[u8]) -> Result<Option<(Vec<u8>, Self)>, String> {
         let (mut document, page) = read_document(bytes)?;
         let ids = document.get_page_contents(page);
@@ -185,7 +199,12 @@ impl ContentColors {
             remaining = remaining.saturating_sub(stream.len());
             needs_preparation |= stream
                 .split(|byte| byte.is_ascii_whitespace() || b"\0()<>[]{}/%".contains(byte))
-                .any(|token| matches!(token, b"k" | b"K" | b"cs" | b"CS" | b"BI" | b"sh" | b"gs"));
+                .any(|token| {
+                    matches!(
+                        token,
+                        b"k" | b"K" | b"cs" | b"CS" | b"BI" | b"sh" | b"gs" | b"Tc" | b"\""
+                    )
+                });
             streams.push(stream);
         }
         if !needs_preparation {
@@ -207,6 +226,7 @@ impl ContentColors {
         for content in &contents {
             let mut tagged = Vec::new();
             for operation in content.operations.iter() {
+                let text_show = is_text_show(&operation.operator);
                 let (fill, stroke) = match operation.operator.as_str() {
                     "q" => {
                         saved.push(current);
@@ -231,10 +251,18 @@ impl ContentColors {
                         }
                         (false, false)
                     }
-                    "Tj" | "TJ" | "'" | "\"" | "Do" | "B" | "B*" | "b" | "b*" => (true, true),
+                    "Tc" => {
+                        current.character_spacing = character_spacing(operation.operands.first())?;
+                        (false, false)
+                    }
+                    "\"" => {
+                        current.character_spacing = character_spacing(operation.operands.get(1))?;
+                        (true, true)
+                    }
+                    "Do" | "B" | "B*" | "b" | "b*" => (true, true),
                     "f" | "F" | "f*" => (true, false),
                     "S" | "s" => (false, true),
-                    _ => (false, false),
+                    _ => (text_show, text_show),
                 };
                 if tag_index(operation).is_some() {
                     return Err(color_error("页面含有冲突的颜色标记。"));
@@ -255,8 +283,16 @@ impl ContentColors {
                     } else {
                         None
                     },
+                    character_spacing: if text_show {
+                        current.character_spacing
+                    } else {
+                        0.0
+                    },
                 };
-                if colors.fill.is_empty() && colors.stroke.is_empty() && colors.soft_mask.is_none()
+                if colors.fill.is_empty()
+                    && colors.stroke.is_empty()
+                    && colors.soft_mask.is_none()
+                    && colors.character_spacing == 0.0
                 {
                     tagged.push(operation.clone());
                 } else {
@@ -343,7 +379,26 @@ impl ContentColors {
                     }) {
                         restored.extend(colors.stroke.iter().cloned());
                     }
-                    restored.extend_from_slice(&tagged[1..]);
+                    if colors.character_spacing != 0.0 {
+                        let show_count = tagged
+                            .iter()
+                            .filter(|op| is_text_show(&op.operator))
+                            .count();
+                        if show_count != 1 {
+                            return Err(color_error("无法定位要保留字距的原文字。"));
+                        }
+                        for operation in &tagged[1..] {
+                            if is_text_show(&operation.operator) {
+                                restored.push(Operation::new(
+                                    "Tc",
+                                    vec![Object::Real(colors.character_spacing)],
+                                ));
+                            }
+                            restored.push(operation.clone());
+                        }
+                    } else {
+                        restored.extend_from_slice(&tagged[1..]);
+                    }
                 } else {
                     restored.extend_from_slice(tagged);
                 }

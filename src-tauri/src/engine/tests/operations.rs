@@ -182,6 +182,120 @@ fn native_text_edits_preserve_cmyk_and_special_colors() {
 }
 
 #[test]
+fn native_text_edits_preserve_original_character_spacing() {
+    let _serial = NATIVE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let mut engine = PdfEngine::new(native_pdfium());
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("original-spacing.pdf");
+    let mut pdf = lopdf::Document::load_mem(&fixture("Unused", 360, 290, 0)).unwrap();
+    let page_id = pdf.get_pages()[&1];
+    pdf.change_page_content(
+        page_id,
+        b"BT /F1 20 Tf 1.8 Tc 25 235 Td (TITLE) Tj ET
+          BT /F1 20 Tf 25 170 Td (FIRST) Tj 135 0 Td (SECOND) Tj ET
+          q BT /F1 20 Tf -0.75 Tc 25 125 Td (THIRD) Tj ET Q
+          BT /F1 20 Tf 25 80 Td (FOURTH) Tj ET"
+            .to_vec(),
+    )
+    .unwrap();
+    pdf.save(&path).unwrap();
+    let original = fs::read(&path).unwrap();
+    let source = engine.open_document(path.to_str().unwrap(), None).unwrap();
+    let source_page = reference(&source, 0, 0);
+    let objects = engine.inspect_page_content(&source_page).unwrap().objects;
+    let title = objects
+        .iter()
+        .find(|object| object.text.as_deref() == Some("TITLE"))
+        .unwrap();
+    let mut recolor = source_page.clone();
+    recolor.content_edits = serde_json::from_value(json!([{
+        "objectIndex": title.object_index, "fingerprint": title.fingerprint, "fillColor": "#a00020",
+    }]))
+    .unwrap();
+    let recolored = engine.render_image(&recolor, 760).unwrap().to_rgb8();
+    let baseline = engine.render_image(&source_page, 760).unwrap().to_rgb8();
+
+    let mut line_edit: LineEditRequest = serde_json::from_value(json!({
+        "page": source_page,
+        "objects": [{"objectIndex": title.object_index, "fingerprint": title.fingerprint}],
+        "bounds": title.bounds, "text": "TITLE", "fontSize": 20, "color": "#004b79",
+        "charSpacing": 0.0, "alignment": "left", "constrainWidth": false,
+    }))
+    .unwrap();
+    let unspaced = engine.preview_line_edit(&line_edit).unwrap();
+    line_edit.char_spacing = 3.0;
+    let spaced = engine.preview_line_edit(&line_edit).unwrap();
+    assert_eq!(spaced["canApply"], true);
+    assert!(
+        (spaced["textWidth"].as_f64().unwrap() - unspaced["textWidth"].as_f64().unwrap() - 12.0)
+            .abs()
+            < 0.1,
+        "the replacement line must use the requested spacing instead of inheriting the source"
+    );
+    let preview = spaced["after"]["dataUrl"].as_str().unwrap();
+    let preview = base64::engine::general_purpose::STANDARD
+        .decode(preview.split_once(',').unwrap().1)
+        .unwrap();
+    let preview = image::load_from_memory(&preview).unwrap().to_rgb8();
+    let revised = engine
+        .commit_line_preview(spaced["token"].as_str().unwrap())
+        .unwrap();
+
+    for (name, plan, displayed, preserve_title_spacing) in [
+        ("recolored.pdf", recolor, recolored, true),
+        ("line.pdf", reference(&revised, 0, 0), preview, false),
+    ] {
+        let exported_path = temp.path().join(name);
+        engine
+            .save_document(exported_path.to_str().unwrap(), &[plan])
+            .unwrap();
+        let exported = engine
+            .open_document(exported_path.to_str().unwrap(), None)
+            .unwrap();
+        let exported_page = reference(&exported, 0, 0);
+        let output = engine.inspect_page_content(&exported_page).unwrap();
+        let names = ["FIRST", "SECOND", "THIRD", "FOURTH", "TITLE"];
+        for label in &names[..if preserve_title_spacing { 5 } else { 4 }] {
+            let previous = objects
+                .iter()
+                .find(|object| object.text.as_deref() == Some(*label))
+                .unwrap();
+            let current = output
+                .objects
+                .iter()
+                .find(|object| object.text.as_deref() == Some(*label))
+                .unwrap();
+            assert!(
+                (current.bounds.x - previous.bounds.x).abs() < 0.0001
+                    && (current.bounds.y - previous.bounds.y).abs() < 0.0001
+                    && (current.bounds.width - previous.bounds.width).abs() < 0.0001,
+                "{name} changed native text bounds for {label}: {:?} to {:?}",
+                previous.bounds,
+                current.bounds
+            );
+        }
+        let reopened = engine.render_image(&exported_page, 760).unwrap().to_rgb8();
+        assert_eq!(displayed, reopened, "{name}: preview and reopened output");
+        assert_eq!(baseline.dimensions(), reopened.dimensions());
+        let y = baseline.height() / 3;
+        assert_eq!(
+            image::imageops::crop_imm(&baseline, 0, y, baseline.width(), baseline.height() - y)
+                .to_image(),
+            image::imageops::crop_imm(&reopened, 0, y, reopened.width(), reopened.height() - y)
+                .to_image(),
+            "{name}: pixels below the edited line"
+        );
+        assert_ne!(
+            baseline, reopened,
+            "{name}: the requested edit must be visible"
+        );
+    }
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
 fn native_blank_images_crop_decorations_and_export_review() {
     let _serial = NATIVE_TEST_LOCK
         .lock()
