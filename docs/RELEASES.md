@@ -5,10 +5,11 @@
 
 Get the Windows x64 installer, corresponding source and other release files from the release for your version. Each archived release retains the license it shipped with. [Latest release](https://github.com/luxoep/JerrivellPDF/releases/latest) · [How to verify a download](../PUBLICATION.md#english)
 
-The latest tagged archive on GitHub Releases is 0.16.1. Stable 0.16.2 and trial 0.16.2A5 are available from their branches. The validation record covers the archived 0.16.1 installer. [0.16.1 validation](VALIDATION.md) · [Current installer downloads](BRANCHES.md)
+Stable 0.16.2 is available from GitHub Releases and the stable branch. Trial 0.16.2A5 is available from the SOLIDWORKS branch. The linked validation record covers the archived 0.16.1 installer. [0.16.1 validation](VALIDATION.md) · [Current installer downloads](BRANCHES.md)
 
 | Version | Downloads | License for the project's own code in this release |
 | --- | --- | --- |
+| 0.16.2 | [Release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.2) | MIT OR Apache-2.0 |
 | 0.16.1 | [Release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.1) | MIT OR Apache-2.0 |
 | 0.16.0 | [Release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.0) | MIT OR Apache-2.0 |
 | 0.15.1 | [Release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.15.1) | MIT OR Apache-2.0 |
