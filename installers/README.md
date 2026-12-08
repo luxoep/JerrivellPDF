@@ -9,6 +9,7 @@ Download and run a Windows x64 installer. The installers are unsigned and requir
 
 | Version | Windows x64 installer |
 | --- | --- |
+| **0.16.2A5** · Export annotated PDFs on the selected PDM target drawing | [Download 0.16.2A5](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9163115d1a17c1f351b7c76a3cb76a57088dcd52/installers/Jerrivell%20PDF_0.16.2A5_x64-setup.exe) |
 | **0.16.2A4** · Compare archived SOLIDWORKS PDM drawing versions | [Download 0.16.2A4](https://raw.githubusercontent.com/luxoep/JerrivellPDF/ea4bb1e672787763621e08920a265fc57d7613b0/installers/Jerrivell%20PDF_0.16.2A4_x64-setup.exe) |
 | **0.16.2A3** · Preserve backgrounds during original text editing and PDF export | [Download 0.16.2A3](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9002e7b65ac73c5c5b96299ea789524988310d8c/installers/Jerrivell%20PDF_0.16.2A3_x64-setup.exe) |
 | **0.16.2A2** · Original content editor layout and drawing review | [Download 0.16.2A2](https://github.com/luxoep/JerrivellPDF/raw/refs/heads/feature/solidworks-drawing-review/installers/Jerrivell%20PDF_0.16.2A2_x64-setup.exe) |
@@ -22,6 +23,7 @@ Use `Get-FileHash -Algorithm SHA256` in PowerShell to verify the downloaded file
 
 | 版本 | Windows x64 安装包 |
 | --- | --- |
+| **0.16.2A5** · 以所选 PDM 目标图纸为底图导出标注 PDF | [下载 0.16.2A5](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9163115d1a17c1f351b7c76a3cb76a57088dcd52/installers/Jerrivell%20PDF_0.16.2A5_x64-setup.exe) |
 | **0.16.2A4** · 对比 SOLIDWORKS PDM 已归档的工程图版本 | [下载 0.16.2A4](https://raw.githubusercontent.com/luxoep/JerrivellPDF/ea4bb1e672787763621e08920a265fc57d7613b0/installers/Jerrivell%20PDF_0.16.2A4_x64-setup.exe) |
 | **0.16.2A3** · 修复原文改色、文字行预览及导出的黑底问题 | [下载 0.16.2A3](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9002e7b65ac73c5c5b96299ea789524988310d8c/installers/Jerrivell%20PDF_0.16.2A3_x64-setup.exe) |
 | **0.16.2A2** · 优化「编辑原文」排版，包含图纸核对 | [下载 0.16.2A2](https://github.com/luxoep/JerrivellPDF/raw/refs/heads/feature/solidworks-drawing-review/installers/Jerrivell%20PDF_0.16.2A2_x64-setup.exe) |

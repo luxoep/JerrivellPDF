@@ -7,11 +7,11 @@
 
 ## 安装或升级
 
-1. 下载 `0.16.2A4` Windows x64 安装包，在分支下载页对照 `SHA256SUMS.txt` 核对 SHA-256。[A 系列安装包](../installers/)
+1. 下载 `0.16.2A5` Windows x64 安装包，在分支下载页对照 `SHA256SUMS.txt` 核对 SHA-256。[A 系列安装包](../installers/)
 2. 如有需要，单独安装 Microsoft Edge WebView2 Evergreen Runtime（x64）。离线电脑可提前取得微软独立安装程序，再传到目标电脑安装。[WebView2 下载](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
 3. 运行 Jerrivell PDF 安装包，再从开始菜单打开 **Jerrivell PDF**。在其他电脑上使用完整安装包，以取得匹配的 PDFium 和许可文件。
 
-升级前先保存已打开的项目并退出应用。安装后在 Jerrivell PDF「设置」中确认版本为 `0.16.2A4`。通过「设置 → 设置为默认 PDF 应用」选择 `.pdf` 的系统关联。如果资源管理器入口缺失，使用「设置 → 修复打开方式入口」。在 Windows「设置 → 应用」中可卸载。
+升级前先保存已打开的项目并退出应用。安装后在 Jerrivell PDF「设置」中确认版本为 `0.16.2A5`。通过「设置 → 设置为默认 PDF 应用」选择 `.pdf` 的系统关联。如果资源管理器入口缺失，使用「设置 → 修复打开方式入口」。在 Windows「设置 → 应用」中可卸载。
 
 ## 打开、阅读与查找
 
@@ -46,6 +46,8 @@
 3. 导出带标注的公制 PDF。在导出摘要中确认是否有未能放置的标记。[图纸核对指南](SOLIDWORKS.md#简体中文)
 
 发布前核对时，先在 SOLIDWORKS PDM Professional 客户端登录本机库视图。在「图纸核对」打开「PDM 历史版本」，选中库内的 `.SLDDRW`，再从 PDM 返回的签入记录中选择基准版与目标版。选定目标后默认建议前一个可用签入版本。[PDM 历史对比流程](SOLIDWORKS.md#对比-pdm-历史版本)
+
+完成对比后，选择导出范围，再点击「导出标注 PDF」。导出后的提示会列出未能放置的旁注数量，可直接在 Jerrivell PDF 中打开结果。PDF 底图来自所选目标版本。[PDM 导出说明](SOLIDWORKS.md#导出-pdm-历史对比标注-pdf)
 
 ## 打印与排查
 

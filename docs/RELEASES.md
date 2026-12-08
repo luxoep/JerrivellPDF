@@ -5,7 +5,7 @@
 
 Get the Windows x64 installer, corresponding source and other release files from the release for your version. Each archived release retains the license it shipped with. [Latest release](https://github.com/luxoep/JerrivellPDF/releases/latest) · [How to verify a download](../PUBLICATION.md#english)
 
-The latest tagged archive on GitHub Releases is 0.16.1. Stable 0.16.2 and trial 0.16.2A4 are available from their branches. The validation record covers the archived 0.16.1 installer. [0.16.1 validation](VALIDATION.md) · [Current installer downloads](BRANCHES.md)
+The latest tagged archive on GitHub Releases is 0.16.1. Stable 0.16.2 and trial 0.16.2A5 are available from their branches. The validation record covers the archived 0.16.1 installer. [0.16.1 validation](VALIDATION.md) · [Current installer downloads](BRANCHES.md)
 
 | Version | Downloads | License for the project's own code in this release |
 | --- | --- | --- |

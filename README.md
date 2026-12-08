@@ -9,6 +9,10 @@ A local, open-source Windows workspace for PDF editing and SOLIDWORKS drawing re
 
 **SOLIDWORKS trial branch.** A-series builds use the drawing review workspace for native `.SLDDRW` files. For the regular PDF-to-PDF comparison workspace and stable installers, use `main`. [Development branches](docs/BRANCHES.md)
 
+### 0.16.2A5 · Annotated PDF from PDM history
+
+After comparing two versions, select **Differences and review items** or **All annotations**, then choose **Export annotated PDF**. The PDF uses the selected target drawing with its original sheet order and paper sizes. The export reports annotations that could not be placed and lets you open the result in Jerrivell PDF. [Download for Windows x64](installers/) · [PDM export guide](docs/SOLIDWORKS.md#export-an-annotated-pdm-review-pdf)
+
 ### 0.16.2A4 · PDM drawing history comparison
 
 Select a SOLIDWORKS drawing in a registered PDM Professional vault view, then choose the baseline and target from the check-ins returned by PDM. When you select a target, the picker suggests the previous available check-in and lets you change both selections. The review shows added, removed, and changed drawing annotations, with uncertain matches flagged for review. The Windows client session supplies read access to the two drawing snapshots. [Windows installation](docs/QUICK_START.md) · [Drawing review guide](docs/SOLIDWORKS.md)
@@ -69,6 +73,10 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 一个面向 PDF 文档和 SOLIDWORKS 工程图的 Windows 开源工作台。PDF 阅读、编辑、打印及工程图单位核对都在本机执行。
 
 **SOLIDWORKS 试用分支。** A 系列在「图纸核对」工作区处理原生 `.SLDDRW`。常规 PDF 对 PDF 的对比工作区及稳定版安装包由 `main` 提供。[分支维护说明](docs/BRANCHES.md#简体中文)
+
+### 0.16.2A5 · 导出 PDM 历史对比标注 PDF
+
+完成版本对比后，选择「差异及待确认」或「全部标注」，再点击「导出标注 PDF」。底图取自所选目标版本，保留原纸幅和页序。导出后可查看未能放置的旁注数量，并在 Jerrivell PDF 中打开结果。[下载 Windows x64 安装包](installers/) · [PDM 导出说明](docs/SOLIDWORKS.md#导出-pdm-历史对比标注-pdf)
 
 ### 0.16.2A4 · PDM 图纸历史版本对比
 

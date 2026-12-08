@@ -21,6 +21,12 @@ The rules implemented in the A-series follow ConversionMaster 0.1.3. Dimensions 
 
 The version picker lists the check-ins returned by PDM. The app retrieves the exact selected numbers to private temporary files outside the vault view and opens those copies in read-only Detailing Mode. The PDM cache, checkout and workflow state stay intact. If access, archive availability or the saved drawing data prevents a version from opening, the review reports the error.
 
+## Export an annotated PDM review PDF
+
+1. Complete a comparison in **PDM version history**. Choose **Differences and review items** or **All annotations**, then select **Export annotated PDF** and enter a new filename.
+2. Jerrivell PDF retrieves the exact target again and verifies its bytes against the drawing that was compared. SOLIDWORKS places review notes and a legend on a temporary copy of that target and exports its sheets in their original order and paper sizes. If the target is a saved local draft, save any changes and run a new comparison before exporting.
+3. Use the export receipt to check the pages, placed notes and notes without a placement, then select **Open PDF** to view the result in Jerrivell PDF. A removed annotation can lack a location on the target sheet. Review those items in the results table. Red indicates a difference, orange indicates an item to review, and blue indicates unchanged annotations when you export all annotations.
+
 ## Build and verify
 
 - A-series version names such as `0.16.2A1` and `0.16.2A2` use build versions `0.16.2-a.1` and `0.16.2-a.2`. The app and installer names use the public A-series label.
@@ -43,6 +49,12 @@ The version picker lists the check-ins returned by PDM. The app retrieves the ex
 4. 点击对比并查看新增、删除、修改和待确认项。两份图纸的单位须可识别且一致，同为英寸或毫米。结果覆盖匹配图页和视图中已保存、可读的尺寸、公差和说明。遇到证据不足或匹配有歧义的项目时，按待确认项复核。轮廓几何变化需另外复核。
 
 版本列表以 PDM 返回的签入记录为准。程序按选中的实际版本号取档，将副本保存在库外私有临时目录并以只读详图模式打开。PDM 缓存、签出和发布状态保持原样。若权限、归档状态或图纸保存的数据导致版本无法打开，界面会提示原因。
+
+### 导出 PDM 历史对比标注 PDF
+
+1. 在「PDM 历史版本」完成对比，选择「差异及待确认」或「全部标注」，点击「导出标注 PDF」，填写新的文件名。
+2. Jerrivell PDF 重新读取所选目标并核对文件内容，确认与参与对比的目标一致。SOLIDWORKS 在目标图纸的临时副本中布置旁注和图例，按目标图的原纸幅及页序导出。若目标是本地已保存草稿，编辑后请先保存，再重新对比和导出。
+3. 导出完成后查看页数、已放置旁注和未能放置的数量，点击「打开 PDF」在 Jerrivell PDF 中查看结果。目标图上没有落点的删除项可在结果表中复核。红色表示差异，橙色表示待确认，导出全部标注时用蓝色表示未变化。
 
 ### 构建和验证
 
