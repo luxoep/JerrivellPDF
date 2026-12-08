@@ -26,36 +26,49 @@ internal sealed class PdmHistoryException(string code, string detail, Exception?
         new("PDM_CLIENT_UNAVAILABLE", "找不到可用的 SOLIDWORKS PDM Professional 客户端 API。", inner);
 }
 
-internal sealed class PdmStagedComparison : IDisposable
+internal sealed class PdmStagedComparison(PdmScratch scratch, PdmHistoryResult history, int baselineVersion, int? targetVersion)
+    : IDisposable
 {
-    private readonly string _folder;
+    public PdmHistoryResult History { get; } = history;
+    public int BaselineVersion { get; } = baselineVersion;
+    public int? TargetVersion { get; } = targetVersion;
+    public string BaselinePath { get; } = scratch.OwnDrawing(baselineVersion);
+    public string TargetPath { get; } = scratch.OwnDrawing(targetVersion);
+    public void Dispose() => scratch.Dispose();
+}
 
-    public PdmStagedComparison(string folder, PdmHistoryResult history, int baselineVersion, int? targetVersion)
+internal sealed class PdmStagedTarget(PdmScratch scratch, int? targetVersion) : IDisposable
+{
+    public string TargetPath { get; } = scratch.OwnDrawing(targetVersion);
+    public void Dispose() => scratch.Dispose();
+}
+
+internal sealed class PdmScratch(string folder) : IDisposable
+{
+    private readonly HashSet<string> _drawings = new(StringComparer.OrdinalIgnoreCase);
+    public string Folder { get; } = folder;
+
+    public string OwnDrawing(int? version)
     {
-        _folder = folder;
-        History = history;
-        BaselineVersion = baselineVersion;
-        TargetVersion = targetVersion;
-        var key = Path.GetFileName(folder);
-        BaselinePath = Path.Combine(folder, $"{key}-v{baselineVersion}.SLDDRW");
-        TargetPath = Path.Combine(folder, targetVersion is int version
-            ? $"{key}-v{version}.SLDDRW"
-            : $"{key}-draft.SLDDRW");
+        string suffix = version is int number ? $"v{number.ToString(CultureInfo.InvariantCulture)}" : "draft";
+        string path = Path.Combine(Folder, $"{Path.GetFileName(Folder)}-{suffix}.SLDDRW");
+        _drawings.Add(path);
+        return path;
     }
 
-    public PdmHistoryResult History { get; }
-    public int BaselineVersion { get; }
-    public int? TargetVersion { get; }
-    public string BaselinePath { get; }
-    public string TargetPath { get; }
+    public void VerifyDrawings()
+    {
+        if (!_drawings.SetEquals(Directory.EnumerateFileSystemEntries(Folder)))
+            throw new PdmHistoryException("PDM_LOCAL_IO", "取档目录中存在未预期的文件。");
+    }
 
     public void Dispose()
     {
-        if (!Directory.Exists(_folder)) return;
+        if (!Directory.Exists(Folder)) return;
         try
         {
-            LocalDrawing.RequireAvailable(_folder);
-            foreach (var path in new[] { BaselinePath, TargetPath })
+            LocalDrawing.RequireAvailable(Folder);
+            foreach (var path in _drawings)
             {
                 if (!File.Exists(path)) continue;
                 LocalDrawing.RequireAvailable(path);
@@ -63,8 +76,8 @@ internal sealed class PdmStagedComparison : IDisposable
                 if (file.IsReadOnly) file.IsReadOnly = false;
                 file.Delete();
             }
-            // Only the two owned files may be removed. Never recurse or follow links.
-            Directory.Delete(_folder, recursive: false);
+            // Only the owned drawings may be removed. Never recurse or follow links.
+            Directory.Delete(Folder, recursive: false);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -91,6 +104,16 @@ internal static class PdmHistory
             throw new PdmHistoryException("PDM_INVALID_SELECTION", "请选择两个不同的版本，或选择本机已保存稿。");
 #if PDM_INTEROP
         return Run(() => PdmClient.Stage(path, drawingToken, baselineVersion, targetVersion, cancellationToken), cancellationToken);
+#else
+        throw PdmHistoryException.ClientUnavailable();
+#endif
+    }
+
+    public static PdmStagedTarget StageTarget(string path, string drawingToken, int? targetVersion,
+        CancellationToken cancellationToken)
+    {
+#if PDM_INTEROP
+        return Run(() => PdmClient.StageTarget(path, drawingToken, targetVersion, cancellationToken), cancellationToken);
 #else
         throw PdmHistoryException.ClientUnavailable();
 #endif
@@ -146,26 +169,20 @@ internal static class PdmHistory
                 throw VersionUnavailable();
             if (target is null && !history.CanUseLocalDraft) throw DraftUnavailable();
 
-            var tempRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp");
-            LocalDrawing.RequireAvailable(tempRoot);
-            var scratch = Path.Combine(tempRoot, $"Jerrivell-PDM-{Guid.NewGuid():N}");
-            if (client._viewRoots.Any(root => Within(root, scratch)))
-                throw new PdmHistoryException("PDM_LOCAL_IO", "临时目录必须位于 PDM 库之外。");
-            Directory.CreateDirectory(scratch);
+            var scratch = client.CreateScratch();
             var staged = new PdmStagedComparison(scratch, history, baseline, target);
             try
             {
                 var baselinePin = client.ReadPin(baseline);
                 var targetPin = target is int archived ? client.ReadPin(archived) : null;
-                client.CopyArchived(scratch, staged, baselinePin, targetPin, cancellationToken);
+                client.CopyArchived(scratch, (staged.BaselinePath, baselinePin),
+                    targetPin is null ? null : (staged.TargetPath, targetPin), cancellationToken);
                 if (targetPin is null) client.CopyDraft(staged.TargetPath, cancellationToken);
 
                 client.VerifyIdentity();
                 client.VerifyPin(baselinePin);
                 if (targetPin is not null) client.VerifyPin(targetPin);
-                if (!Directory.EnumerateFileSystemEntries(scratch).ToHashSet(StringComparer.OrdinalIgnoreCase)
-                    .SetEquals(new[] { staged.BaselinePath, staged.TargetPath }))
-                    throw new PdmHistoryException("PDM_LOCAL_IO", "取档目录中存在未预期的文件。");
+                scratch.VerifyDrawings();
                 cancellationToken.ThrowIfCancellationRequested();
                 return staged;
             }
@@ -174,6 +191,50 @@ internal static class PdmHistory
                 staged.Dispose();
                 throw;
             }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static PdmStagedTarget StageTarget(string path, string drawingToken, int? target,
+            CancellationToken cancellationToken)
+        {
+            using var client = Connect(path, cancellationToken);
+            if (!string.Equals(client._drawingToken, drawingToken, StringComparison.Ordinal)) throw Changed();
+            var pin = target is int number ? client.ReadPin(number) : null;
+            var scratch = client.CreateScratch();
+            var staged = new PdmStagedTarget(scratch, target);
+            try
+            {
+                if (pin is null)
+                {
+                    client.CopyDraft(staged.TargetPath, cancellationToken);
+                    client.VerifyIdentity();
+                }
+                else
+                {
+                    client.CopyArchived(scratch, (staged.TargetPath, pin), null, cancellationToken);
+                    client.VerifyIdentity();
+                    client.VerifyPin(pin);
+                }
+                scratch.VerifyDrawings();
+                cancellationToken.ThrowIfCancellationRequested();
+                return staged;
+            }
+            catch
+            {
+                staged.Dispose();
+                throw;
+            }
+        }
+
+        private PdmScratch CreateScratch()
+        {
+            var tempRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp");
+            LocalDrawing.RequireAvailable(tempRoot);
+            var scratch = Path.Combine(tempRoot, $"Jerrivell-PDM-{Guid.NewGuid():N}");
+            if (_viewRoots.Any(root => Within(root, scratch)))
+                throw new PdmHistoryException("PDM_LOCAL_IO", "临时目录必须位于 PDM 库之外。");
+            Directory.CreateDirectory(scratch);
+            return new PdmScratch(scratch);
         }
 
         private static PdmClient Connect(string selectedPath, CancellationToken cancellationToken)
@@ -314,8 +375,8 @@ internal static class PdmHistory
             finally { Release(version); }
         }
 
-        private void CopyArchived(string scratch, PdmStagedComparison staged, ArchivePin baseline,
-            ArchivePin? target, CancellationToken cancellationToken)
+        private void CopyArchived(PdmScratch scratch, (string Path, ArchivePin Pin) first,
+            (string Path, ArchivePin Pin)? second, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var helper = Path.Combine(AppContext.BaseDirectory, "Jerrivell.PdmArchive.exe");
@@ -330,13 +391,13 @@ internal static class PdmHistory
             foreach (var argument in new[]
             {
                 InstalledInterop.PdmInteropPath(), path, VaultName,
-                file.ID.ToString(CultureInfo.InvariantCulture), folder.ID.ToString(CultureInfo.InvariantCulture), scratch,
-                baseline.Version.ToString(CultureInfo.InvariantCulture), Path.GetFileName(staged.BaselinePath),
+                file.ID.ToString(CultureInfo.InvariantCulture), folder.ID.ToString(CultureInfo.InvariantCulture), scratch.Folder,
+                first.Pin.Version.ToString(CultureInfo.InvariantCulture), Path.GetFileName(first.Path),
             }) start.ArgumentList.Add(argument);
-            if (target is not null)
+            if (second is { } additional)
             {
-                start.ArgumentList.Add(target.Version.ToString(CultureInfo.InvariantCulture));
-                start.ArgumentList.Add(Path.GetFileName(staged.TargetPath));
+                start.ArgumentList.Add(additional.Pin.Version.ToString(CultureInfo.InvariantCulture));
+                start.ArgumentList.Add(Path.GetFileName(additional.Path));
             }
 
             // The vendor archive-copy API runs on .NET Framework. Its VARIANT call can
@@ -366,8 +427,8 @@ internal static class PdmHistory
                 5 => Changed(),
                 _ => VersionUnavailable(),
             };
-            CheckArchivedCopy(staged.BaselinePath, baseline);
-            if (target is not null) CheckArchivedCopy(staged.TargetPath, target);
+            CheckArchivedCopy(first.Path, first.Pin);
+            if (second is { } extra) CheckArchivedCopy(extra.Path, extra.Pin);
         }
 
         private static void CheckArchivedCopy(string destination, ArchivePin pin)

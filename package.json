@@ -1,8 +1,8 @@
 {
   "name": "jerrivell-pdf",
   "private": true,
-  "version": "0.16.2-a.4",
-  "releaseLabel": "0.16.2A4",
+  "version": "0.16.2-a.5",
+  "releaseLabel": "0.16.2A5",
   "type": "module",
   "license": "MIT OR Apache-2.0",
   "scripts": {

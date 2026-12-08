@@ -29,7 +29,7 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
     private readonly object _state = new();
     private readonly object _output = new();
     private VerificationService? _service;
-    private ValidationReport? _latest;
+    private CompletedReview? _latest;
     private Job? _active;
 
     public async Task RunAsync()
@@ -99,19 +99,19 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
         lock (_state)
         {
             if (_active is not null) throw new InvalidOperationException("已有 SOLIDWORKS 任务正在运行。");
-            if (command != "export") _latest = null;
             var job = new Job(Required(args, "jobId"));
+            if (command != "export") _latest = null;
             var report = _latest;
             _active = job;
             job.Completion = Task.Run(() => ExecuteAsync(job, id, command, args, report, english));
         }
     }
 
-    private async Task ExecuteAsync(Job job, JsonElement id, string command, JsonElement args, ValidationReport? cached, bool english)
+    private async Task ExecuteAsync(Job job, JsonElement id, string command, JsonElement args, CompletedReview? cached, bool english)
     {
         object? reply = null;
         string? failure = null;
-        ValidationReport? verified = null;
+        CompletedReview? completed = null;
         try
         {
             var token = job.Cancellation.Token;
@@ -134,9 +134,10 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
                     var target = Required(args, "target");
                     InstalledInterop.RequireAvailable();
                     _service ??= new VerificationService();
-                    verified = await _service.CompareAsync(source, target, progress, token);
+                    var report = await _service.CompareAsync(source, target, progress, token);
                     token.ThrowIfCancellationRequested();
-                    reply = ReportResult(verified);
+                    completed = new ConversionReview(job.Id, report);
+                    reply = ReportResult(report);
                     break;
                 }
                 case "pdm_history":
@@ -151,21 +152,32 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
                     var (baseline, target) = HistoryVersions(args);
                     InstalledInterop.RequireAvailable();
                     _service ??= new VerificationService();
-                    reply = await _service.ComparePdmAsync(path, drawingToken, baseline, target, progress, token);
+                    var report = await _service.ComparePdmAsync(path, drawingToken, baseline, target, progress, token);
                     token.ThrowIfCancellationRequested();
+                    completed = new PdmReview(job.Id, report, path, drawingToken);
+                    reply = report;
                     break;
                 }
                 case "export":
                 {
                     if (cached is null || _service is null)
                         throw new InvalidOperationException("请先完成工程图验证，再导出 PDF。");
+                    if (args.TryGetProperty("comparisonId", out var comparisonId)
+                        ? comparisonId.ValueKind != JsonValueKind.String || comparisonId.GetString() != cached.Id
+                        : cached is PdmReview)
+                        throw new InvalidOperationException("当前对比结果已失效，请重新对比再导出 PDF。");
                     var scope = Required(args, "scope") switch
                     {
                         "actionItems" => PdfContent.ActionItems,
                         "all" => PdfContent.All,
                         _ => throw new InvalidDataException("PDF 导出范围无效。"),
                     };
-                    reply = await _service.ExportPdfAsync(cached, Required(args, "path"), scope, progress, token, english);
+                    var destination = Required(args, "path");
+                    reply = cached is PdmReview history
+                        ? await _service.ExportPdmPdfAsync(history.Report, history.Path, history.DrawingToken,
+                            destination, scope, progress, token, english)
+                        : await _service.ExportPdfAsync(((ConversionReview)cached).Report, destination,
+                            scope, progress, token, english);
                     break;
                 }
                 default:
@@ -184,8 +196,8 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
         lock (_state)
         {
             if (command != "export" && job.Cancellation.IsCancellationRequested) failure = "CAD_CANCELLED";
-            if (command == "validate")
-                _latest = failure is null ? verified : null;
+            if (command is "validate" or "pdm_compare")
+                _latest = failure is null ? completed : null;
             _active = null;
             job.Cancellation.Dispose();
             if (failure is null) Send(new { id, result = reply });
@@ -308,6 +320,10 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
     };
 
     public void Dispose() => _service?.Dispose();
+    private abstract record CompletedReview(string Id);
+    private sealed record ConversionReview(string Id, ValidationReport Report) : CompletedReview(Id);
+    private sealed record PdmReview(string Id, DrawingHistoryReport Report, string Path, string DrawingToken) : CompletedReview(Id);
+
 
     private sealed record Job(string Id)
     {

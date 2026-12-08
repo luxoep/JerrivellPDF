@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 using ConversionMaster.Core;
+using System.Text.Json;
 
 var baseline = Snapshot([
     Dimension("DIM:diameter", ".340 +.001/-.002", .10),
@@ -28,6 +29,26 @@ Require(rows.Any(row => row is { Status: DrawingHistoryStatus.Removed, Before: "
     "The removed named dimension must be reported separately.");
 Require(rows.Count(row => row.Status == DrawingHistoryStatus.Unchanged) == 1,
     "Reordered capture must retain unchanged notes.");
+
+var report = new DrawingHistoryReport("Vault", "Drawing.SLDDRW", 3, 4, "archived", "34.3.2", "BEFORE", "AFTER",
+    rows, [], []) { TargetDrawing = target };
+var pdfNotes = DrawingHistoryPdf.Notes(report, PdfContent.ActionItems, english: true);
+Require(pdfNotes.Count == rows.Length - 1 && pdfNotes.All(note => note.Status != CheckStatus.Passed),
+    "The PDF differences filter must exclude unchanged rows.");
+var tolerancePdf = pdfNotes.Single(note => note.Reason == ".340 +.001/-.002 → .340 +.002/-.002");
+Require(tolerancePdf.Label == "Changed" && ReferenceEquals(tolerancePdf.Target, target.Marks[2]),
+    "An annotated change must retain the genuine target-side attachment point and both saved values.");
+Require(pdfNotes.Single(note => note.Label == "Removed").Target is null,
+    "A removed mark has no target attachment point and must count as unplaced.");
+Require(DrawingHistoryPdf.Notes(report, PdfContent.All, english: true).Any(note => note.Label == "Unchanged"),
+    "The all-marks PDF must retain unchanged annotations.");
+Require(DrawingHistoryPdf.Heading(report, english: true) == "PDM history · V3 → V4" &&
+    DrawingHistoryPdf.Heading(report with { TargetVersion = null }, english: false) == "PDM 历史对比 · V3 → 本地已保存草稿",
+    "The legend must identify both archive versions or the saved draft.");
+var serializedReport = JsonSerializer.Serialize(report);
+Require(!serializedReport.Contains("TargetDrawing", StringComparison.Ordinal) &&
+    !serializedReport.Contains("TargetMark", StringComparison.Ordinal),
+    "The export snapshots and native positioning data must remain internal to the worker.");
 
 var duplicate = Note("TYPICAL", .45);
 var ambiguous = Compare(Snapshot([duplicate, duplicate]), Snapshot([duplicate, duplicate]));
@@ -64,7 +85,7 @@ try
 }
 catch (InvalidOperationException error) when (error.Message.StartsWith("PDM_HISTORY_UNIT:", StringComparison.Ordinal)) { }
 
-Console.WriteLine("PASS: native SOLIDWORKS history matching, units and coverage");
+Console.WriteLine("PASS: native SOLIDWORKS history matching, units, coverage and PDF annotation mapping");
 
 static DrawingHistoryRow[] Compare(DrawingSnapshot baseline, DrawingSnapshot target) =>
     DrawingHistoryComparison.Compare(baseline, target, CancellationToken.None);

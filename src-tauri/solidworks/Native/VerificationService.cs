@@ -1,5 +1,4 @@
 using ConversionMaster.Core;
-using System.Security.Cryptography;
 
 namespace ConversionMaster.SolidWorks;
 
@@ -49,7 +48,7 @@ public sealed class VerificationService : IDisposable
             progress?.Report(new OperationProgress("读取历史基准工程图", 32));
             var (baseline, _, baselineHash) = ReadHistory(staged.BaselinePath, cancellationToken);
             progress?.Report(new OperationProgress("读取历史目标工程图", 62));
-            var (target, solidWorksVersion, targetHash) = ReadHistory(staged.TargetPath, cancellationToken);
+            var (target, solidWorksVersion, targetHash) = ReadHistory(staged.TargetPath, cancellationToken, collectGeometry: true);
 
             progress?.Report(new OperationProgress("匹配已保存的图纸标注", 86));
             var originalPath = Path.GetFullPath(path);
@@ -65,25 +64,44 @@ public sealed class VerificationService : IDisposable
 
             return new DrawingHistoryReport(staged.History.VaultName, staged.History.FileName, staged.BaselineVersion,
                 staged.TargetVersion, staged.TargetVersion is null ? "localDraft" : "archived", solidWorksVersion,
-                baselineHash, targetHash, rows, warnings, warningsEn);
+                baselineHash, targetHash, rows, warnings, warningsEn)
+            {
+                TargetDrawing = target,
+            };
         }, cancellationToken);
 
-    private static (DrawingSnapshot, string, string) ReadHistory(string path, CancellationToken cancellationToken)
+    internal Task<PdfResult> ExportPdmPdfAsync(DrawingHistoryReport history, string originalPath, string drawingToken,
+        string destination, PdfContent content, IProgress<OperationProgress>? progress = null,
+        CancellationToken cancellationToken = default, bool english = false) =>
+        _worker.RunAsync(() =>
+        {
+            var target = history.TargetDrawing
+                ?? throw new InvalidOperationException("PDM_HISTORY_EXPORT_NOT_READY: 请先完成 PDM 历史对比再导出 PDF。");
+            destination = NativePdfExporter.RequireDestination(destination);
+            progress?.Report(new OperationProgress("从 PDM 重新读取目标工程图", 5));
+            using var staged = PdmHistory.StageTarget(originalPath, drawingToken, history.TargetVersion, cancellationToken);
+            var targetPath = DrawingPath(staged.TargetPath);
+            var stamp = SourceStamp.Read(targetPath);
+            if (DrawingHistoryPdf.HashDrawing(targetPath) != history.TargetHash)
+                throw ChangedHistoryInput();
+            cancellationToken.ThrowIfCancellationRequested();
+            return NativePdfExporter.ExportHistory(history, target with { Path = targetPath, Stamp = stamp },
+                destination, content, progress, cancellationToken, english);
+        }, cancellationToken);
+
+    private static (DrawingSnapshot, string, string) ReadHistory(string path, CancellationToken cancellationToken,
+        bool collectGeometry = false)
     {
         path = DrawingPath(path);
-        string digest = HistoryHash(path);
+        string digest = DrawingHistoryPdf.HashDrawing(path);
         cancellationToken.ThrowIfCancellationRequested();
-        var (snapshot, version) = Read(path, collectGeometry: false, null, cancellationToken, compareHistory: true);
-        if (digest != HistoryHash(path))
-            throw new InvalidOperationException("PDM_HISTORY_INPUT_CHANGED: 本次使用的图纸副本在读取期间发生变化，请重新比较。");
+        var (snapshot, version) = Read(path, collectGeometry, null, cancellationToken, compareHistory: true);
+        if (digest != DrawingHistoryPdf.HashDrawing(path)) throw ChangedHistoryInput();
         return (snapshot, version, digest);
     }
 
-    private static string HistoryHash(string path)
-    {
-        using var input = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(input));
-    }
+    internal static InvalidOperationException ChangedHistoryInput() =>
+        new("PDM_HISTORY_INPUT_CHANGED: 本次使用的图纸副本在读取期间发生变化，请重新比较。");
 
     private static (DrawingSnapshot, string) Read(string path, bool collectGeometry,
         IProgress<OperationProgress>? progress, CancellationToken cancellationToken, bool compareHistory = false)

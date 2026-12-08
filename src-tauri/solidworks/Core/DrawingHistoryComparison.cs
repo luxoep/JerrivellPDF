@@ -7,11 +7,17 @@ internal enum DrawingHistoryStatus { Changed, Added, Removed, Review, Unchanged 
 
 internal sealed record DrawingHistoryRow(int Id, DrawingHistoryStatus Status, MarkKind Kind,
     string Name, string NameEn, string Location, string Before, string After, string? Reason = null,
-    string? ReasonEn = null);
+    string? ReasonEn = null)
+{
+    internal DrawingMark? TargetMark { get; init; }
+}
 
 internal sealed record DrawingHistoryReport(string VaultName, string FileName, int BaselineVersion,
     int? TargetVersion, string TargetKind, string SolidWorksVersion, string BaselineHash, string TargetHash,
-    IReadOnlyList<DrawingHistoryRow> Rows, IReadOnlyList<string> Warnings, IReadOnlyList<string> WarningsEn);
+    IReadOnlyList<DrawingHistoryRow> Rows, IReadOnlyList<string> Warnings, IReadOnlyList<string> WarningsEn)
+{
+    internal DrawingSnapshot? TargetDrawing { get; init; }
+}
 
 internal static class DrawingHistoryComparison
 {
@@ -261,7 +267,10 @@ internal static class DrawingHistoryComparison
     {
         var mark = after ?? before!;
         return new(0, status, mark.Kind, mark.Name, EnglishName(mark), mark.Location,
-            before is null ? "" : Display(before), after is null ? "" : Display(after), reason, reasonEn);
+            before is null ? "" : Display(before), after is null ? "" : Display(after), reason, reasonEn)
+        {
+            TargetMark = after,
+        };
     }
 
     private static string EnglishName(DrawingMark mark) => mark.Name switch

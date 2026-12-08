@@ -55,6 +55,7 @@ type ExportResult = {
 };
 type Progress = { jobId: string; message: string; messageEn?: string; percent?: number | null };
 type Operation = { kind: 'validate' | 'export' | PdmJobKind; jobId: string };
+type PdmExportReport = PdmComparison & { comparisonId: string };
 type Notice = { severity: 'error' | 'warning' | 'info' } & (
   { text: [zh: string, en: string] } | { error: unknown }
 );
@@ -94,7 +95,7 @@ export default function SolidWorksCompareApp() {
   const [pdmPath, setPdmPath] = useState('');
   const [pdmHistory, setPdmHistory] = useState<PdmHistory | null>(null);
   const [pdmSelection, setPdmSelection] = useState<PdmSelection>(emptyPdmSelection);
-  const [pdmReport, setPdmReport] = useState<PdmComparison | null>(null);
+  const [pdmReport, setPdmReport] = useState<PdmExportReport | null>(null);
   const [ready, setReady] = useState(false);
   const [connectionError, setConnectionError] = useState(false);
   const [pollAttempt, setPollAttempt] = useState(0);
@@ -106,6 +107,7 @@ export default function SolidWorksCompareApp() {
   const [report, setReport] = useState<Report | null>(null);
   const [receipt, setReceipt] = useState<ExportResult | null>(null);
   const [scope, setScope] = useState<Scope>('actionItems');
+  const [pdmScope, setPdmScope] = useState<Scope>('actionItems');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('actionItems');
   const [category, setCategory] = useState<Category | 'all'>('all');
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -123,6 +125,9 @@ export default function SolidWorksCompareApp() {
   const filesRef = useRef(files);
   const disabled = dialogOpen || operation !== null;
   const validPair = !!files.source && !!files.target;
+  const historyMode = mode === 'history';
+  const hasExportReport = historyMode ? !!pdmReport : !!report;
+  const exportScope = historyMode ? pdmScope : scope;
 
   useEffect(() => {
     mounted.current = true;
@@ -170,6 +175,11 @@ export default function SolidWorksCompareApp() {
     setPage(0);
     setStatusFilter('actionItems');
     setCategory('all');
+  }
+
+  function resetPdmResult() {
+    setPdmReport(null);
+    setReceipt(null);
   }
 
   const selectMode = (next: WorkspaceMode) => {
@@ -360,6 +370,7 @@ export default function SolidWorksCompareApp() {
     setNotice(details.includes('CAD_CANCELLED')
       ? { severity: 'info', text: job.kind === 'pdm_history' ? ['已取消读取版本。', 'Version lookup cancelled.'] :
         job.kind === 'pdm_compare' ? ['已取消版本对比。', 'Version comparison cancelled.'] :
+          job.kind === 'export' ? ['已取消 PDF 导出。', 'PDF export cancelled.'] :
           ['已取消验证，可以重新开始。', 'Validation cancelled. You can start again.'] }
       : { severity: 'error', error });
   };
@@ -374,7 +385,7 @@ export default function SolidWorksCompareApp() {
     setPdmPath(path);
     setPdmHistory(null);
     setPdmSelection(emptyPdmSelection);
-    setPdmReport(null);
+    resetPdmResult();
     try {
       const result = await cadCall<PdmHistory>('pdm_history', { path, jobId: job.jobId, language });
       if (mounted.current && active.current === job) {
@@ -390,26 +401,27 @@ export default function SolidWorksCompareApp() {
 
   const selectPdmBaseline = (baselineVersion: number | null) => {
     setPdmSelection(selection => ({ ...selection, baselineVersion }));
-    setPdmReport(null);
+    resetPdmResult();
     setNotice(null);
   };
 
   const selectPdmTarget = (targetVersion: PdmTarget | null) => {
     if (!pdmHistory) return;
     setPdmSelection({ baselineVersion: previousPdmVersion(pdmHistory, targetVersion), targetVersion });
-    setPdmReport(null);
+    resetPdmResult();
     setNotice(null);
   };
 
   const comparePdm = async () => {
     if (!ready || active.current || activeDialog.current || closing.current || !pdmPath || !pdmHistory || !canComparePdm(pdmHistory, pdmSelection)) return;
     const job = start('pdm_compare');
-    setPdmReport(null);
+    const comparisonId = job.jobId;
+    resetPdmResult();
     try {
       const result = await cadCall<PdmComparison>('pdm_compare', {
-        path: pdmPath, drawingToken: pdmHistory.drawingToken, ...pdmSelection, jobId: job.jobId, language,
+        path: pdmPath, drawingToken: pdmHistory.drawingToken, ...pdmSelection, jobId: comparisonId, language,
       });
-      if (mounted.current && active.current === job) setPdmReport(result);
+      if (mounted.current && active.current === job) setPdmReport({ ...result, comparisonId });
     } catch (error) {
       jobError(job, error);
     } finally {
@@ -435,7 +447,7 @@ export default function SolidWorksCompareApp() {
 
   const cancel = async () => {
     const job = active.current;
-    if (!job || job.kind === 'export' || requestingCancel.current) return;
+    if (!job || (job.kind === 'export' && !historyMode) || requestingCancel.current) return;
     requestingCancel.current = true;
     setCancelling(true);
     try {
@@ -451,15 +463,19 @@ export default function SolidWorksCompareApp() {
   };
 
   const exportPdf = async () => {
-    if (!report || !ready || active.current || activeDialog.current || closing.current) return;
+    if (!hasExportReport || !ready || active.current || activeDialog.current || closing.current) return;
+    const historyReport = historyMode ? pdmReport : null;
     activeDialog.current = true;
     setDialogOpen(true);
     let path: string | null;
     try {
-      const base = fileName(filesRef.current.target).replace(/\.slddrw$/i, '');
+      const base = fileName(historyReport?.fileName ?? filesRef.current.target).replace(/\.slddrw$/i, '');
+      const suffix = historyReport
+        ? `-V${historyReport.baselineVersion}-to-${historyReport.targetKind === 'localDraft' ? 'local-draft' : `V${historyReport.targetVersion}`}-${tr('版本校审', 'version-review')}`
+        : '-' + tr('转换校审', 'unit-review');
       path = await save({
         title: tr('导出标注 PDF，选择新文件名', 'Export annotated PDF to a new file'),
-        defaultPath: base + '-' + tr('转换校审', 'unit-review') + '.pdf',
+        defaultPath: base + suffix + '.pdf',
         filters: [{ name: 'PDF', extensions: ['pdf'] }],
       });
     } catch (error) {
@@ -473,7 +489,10 @@ export default function SolidWorksCompareApp() {
     const job = start('export');
     setReceipt(null);
     try {
-      const result = await cadCall<ExportResult>('export', { path, scope, jobId: job.jobId, language });
+      const result = await cadCall<ExportResult>('export', {
+        path, scope: exportScope, jobId: job.jobId, language,
+        ...(historyReport ? { comparisonId: historyReport.comparisonId } : {}),
+      });
       if (mounted.current && active.current === job) setReceipt(result);
     } catch (error) {
       jobError(job, error);
@@ -542,6 +561,23 @@ export default function SolidWorksCompareApp() {
     );
   }
 
+  const exportControls = <div className="cad-export-controls">
+    <select className="cad-export-scope" aria-label={tr('PDF 标注范围', 'PDF annotation scope')} value={exportScope}
+      disabled={!hasExportReport || disabled} onChange={event => (historyMode ? setPdmScope : setScope)(event.target.value as Scope)}>
+      <option value="actionItems">{tr('差异及待确认', 'Differences and review items')}</option>
+      <option value="all">{tr('全部标注', 'All annotations')}</option>
+    </select>
+    {historyMode && operation?.kind === 'export' ?
+      <button type="button" className="cad-button cad-export-cancel" disabled={cancelling} onClick={() => void cancel()}>
+        <X size={16} aria-hidden="true" />{cancelling ? tr('正在取消…', 'Cancelling…') : tr('取消导出', 'Cancel export')}
+      </button> :
+      <button type="button" className="cad-button cad-export-annotated" disabled={!hasExportReport || !ready || disabled}
+        onClick={() => void exportPdf()}>
+        {operation?.kind === 'export' ? <LoaderCircle className="cad-spin" size={16} aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
+        {tr('导出标注 PDF', 'Export annotated PDF')}
+      </button>}
+  </div>;
+
   return (
     <main className="cad-workspace">
       <header className="cad-header">
@@ -567,7 +603,7 @@ export default function SolidWorksCompareApp() {
       <div className="cad-body">
         {mode === 'history' ? <PdmVersionControls tr={tr} language={language} path={pdmPath} history={pdmHistory}
           selection={pdmSelection} ready={ready} disabled={disabled} activeKind={pdmOperation} cancelling={cancelling}
-          dragging={dragHistory} slotRef={historySlot} onSelectFile={() => void selectPdmFile()}
+          dragging={dragHistory} slotRef={historySlot} exportControls={exportControls} onSelectFile={() => void selectPdmFile()}
           onRefresh={() => void loadPdmHistory(pdmPath)} onBaseline={selectPdmBaseline} onTarget={selectPdmTarget}
           onCompare={() => void comparePdm()} onCancel={() => void cancel()} /> : <div className="cad-workbar">
           <section className="cad-files" aria-label={tr('工程图文件', 'Drawing files')}>
@@ -586,16 +622,7 @@ export default function SolidWorksCompareApp() {
               <ClipboardCheck size={16} aria-hidden="true" />
               {tr('开始验证', 'Start validation')}
             </button>}
-            <div className="cad-export-controls">
-              <select aria-label={tr('PDF 标注范围', 'PDF annotation scope')} value={scope} disabled={!report || disabled} onChange={event => setScope(event.target.value as Scope)}>
-                <option value="actionItems">{tr('差异及待确认', 'Differences and review items')}</option>
-                <option value="all">{tr('全部标注', 'All annotations')}</option>
-              </select>
-              <button type="button" className="cad-button" disabled={!report || !ready || disabled} onClick={() => void exportPdf()}>
-                {operation?.kind === 'export' ? <LoaderCircle className="cad-spin" size={16} aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
-                {tr('导出标注 PDF', 'Export annotated PDF')}
-              </button>
-            </div>
+            {exportControls}
           </section>
         </div>}
 
@@ -604,7 +631,8 @@ export default function SolidWorksCompareApp() {
             progressText || (pdmOperation === 'pdm_history' ? tr('正在读取 PDM 历史版本…', 'Reading PDM version history…') :
               pdmOperation === 'pdm_compare' ? tr('正在准备版本对比…', 'Preparing the version comparison…') :
                 operation.kind === 'validate' ? tr('正在准备验证…', 'Preparing validation…') :
-                  tr('正在准备公制图校审 PDF…', 'Preparing the metric drawing PDF…'))}
+                  historyMode ? tr('正在准备历史版本标注 PDF…', 'Preparing the historical drawing PDF…') :
+                    tr('正在准备公制图校审 PDF…', 'Preparing the metric drawing PDF…'))}
           </span>
           <progress aria-label={tr('操作进度', 'Operation progress')} max={100} value={progress?.percent ?? undefined} />
         </div>}
@@ -626,11 +654,13 @@ export default function SolidWorksCompareApp() {
               <span>{tr(receipt.sheetCount + ' 页 · ' + receipt.inlineCount + ' 处旁注', receipt.sheetCount + ' sheets · ' + receipt.inlineCount + ' annotations')}</span>
             </div>
             {(receipt.unplacedCount > 0 || missingLegends > 0) && <div className="cad-receipt-line">
-              {receipt.unplacedCount > 0 && <span>{tr(receipt.unplacedCount + ' 项未放置旁注，请查看校审结果。', receipt.unplacedCount + ' unplaced annotations. Check the validation results.')}</span>}
+              {receipt.unplacedCount > 0 && <span>{receipt.unplacedCount + (historyMode
+                ? tr(' 项未放置旁注，请查看版本差异。', ' unplaced annotations. Check the version differences.')
+                : tr(' 项未放置旁注，请查看校审结果。', ' unplaced annotations. Check the validation results.'))}</span>}
               {missingLegends > 0 && <span>{tr(missingLegends + ' 页没有放置图例的空位。', 'No space for legends on ' + missingLegends + ' sheets.')}</span>}
             </div>}
           </div>
-          <button type="button" className="cad-button" onClick={() => void openReport(receipt.path)}>
+          <button type="button" className="cad-button cad-open-export" onClick={() => void openReport(receipt.path)}>
             <FolderOpen size={15} />{tr('打开 PDF', 'Open PDF')}
           </button>
           <button type="button" className="cad-icon-button" aria-label={tr('关闭导出提示', 'Dismiss export receipt')} onClick={() => setReceipt(null)}><X size={16} aria-hidden="true" /></button>

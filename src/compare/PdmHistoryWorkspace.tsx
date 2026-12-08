@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 import { useMemo, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { ChevronLeft, ChevronRight, ClipboardCheck, FolderOpen, History, PanelRightClose, PanelRightOpen, RefreshCw, X } from 'lucide-react';
 
 type Language = 'zh-CN' | 'en-US';
@@ -112,6 +112,7 @@ type ControlsProps = {
   cancelling: boolean;
   dragging: boolean;
   slotRef: RefObject<HTMLButtonElement | null>;
+  exportControls: ReactNode;
   onSelectFile: () => void;
   onRefresh: () => void;
   onBaseline: (version: number | null) => void;
@@ -121,7 +122,7 @@ type ControlsProps = {
 };
 
 export function PdmVersionControls({ language, tr, path, history, selection, ready, disabled, activeKind, cancelling,
-  dragging, slotRef, onSelectFile, onRefresh, onBaseline, onTarget, onCompare, onCancel }: ControlsProps) {
+  dragging, slotRef, exportControls, onSelectFile, onRefresh, onBaseline, onTarget, onCompare, onCancel }: ControlsProps) {
   const versions = newestFirst(history?.versions ?? []);
   const displayedName = path.split(/[/\\]/).at(-1);
   const canSelectVersions = !disabled && versions.length > 0;
@@ -171,15 +172,18 @@ export function PdmVersionControls({ language, tr, path, history, selection, rea
         </button>}
       </div>
     </div>
-    {history && <div className="cad-pdm-history-status" role="status">
-      <strong>{tr('PDM 已连接', 'PDM connected')}</strong>
-      <span className="cad-pdm-vault">{history.vaultName}</span>
-      <span>{tr('库中最新', 'Latest in vault')} {versionName(history.currentVersion)}</span>
-      <span>{tr('本机缓存', 'Local cache')} {history.localVersion > 0 ? versionName(history.localVersion) : '—'}
-        {history.localVersionObsolete && <> · {tr('已过期', 'Obsolete')}</>}
-      </span>
-      {history.checkedOut && <span>{tr('已签出', 'Checked out')}</span>}
-    </div>}
+    <div className="cad-pdm-output-row">
+      {history && <div className="cad-pdm-history-status" role="status">
+        <strong>{tr('PDM 已连接', 'PDM connected')}</strong>
+        <span className="cad-pdm-vault">{history.vaultName}</span>
+        <span>{tr('库中最新', 'Latest in vault')} {versionName(history.currentVersion)}</span>
+        <span>{tr('本机缓存', 'Local cache')} {history.localVersion > 0 ? versionName(history.localVersion) : '—'}
+          {history.localVersionObsolete && <> · {tr('已过期', 'Obsolete')}</>}
+        </span>
+        {history.checkedOut && <span>{tr('已签出', 'Checked out')}</span>}
+      </div>}
+      {exportControls}
+    </div>
   </section>;
 }
 

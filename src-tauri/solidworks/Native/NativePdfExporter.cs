@@ -19,6 +19,21 @@ internal static class NativePdfExporter
     public static PdfResult Export(ValidationReport report, string destination, PdfContent content,
         IProgress<OperationProgress>? progress, CancellationToken cancellationToken, bool english)
     {
+        var notes = report.Rows.Where(row => content == PdfContent.All || row.Status != CheckStatus.Passed)
+            .Select(row => new PdfDrawingNote(row.Status, row.Target,
+                english ? global::CadLocalization.Status(row.Status) : row.StatusLabel,
+                english ? global::CadLocalization.Evidence(row.Reason) : row.Reason)).ToArray();
+        return ExportDrawingPdf(report.Target, report.Source, notes, destination, content, progress,
+            cancellationToken, english, null);
+    }
+
+    public static PdfResult ExportHistory(DrawingHistoryReport history, DrawingSnapshot target, string destination,
+        PdfContent content, IProgress<OperationProgress>? progress, CancellationToken cancellationToken, bool english) =>
+        ExportDrawingPdf(target, null, DrawingHistoryPdf.Notes(history, content, english), destination, content,
+            progress, cancellationToken, english, history);
+
+    public static string RequireDestination(string destination)
+    {
         destination = Path.GetFullPath(destination);
         if (!Path.GetExtension(destination).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("请选择 .pdf 输出文件。");
@@ -27,19 +42,30 @@ internal static class NativePdfExporter
         LocalDrawing.RequireAvailable(outputFolder);
         if (LocalDrawing.ExistsLocally(destination))
             throw new IOException("输出 PDF 已存在，请选择新的文件名。");
-        LocalDrawing.RequireAvailable(report.Source.Path);
-        LocalDrawing.RequireAvailable(report.Target.Path);
-        if (SourceStamp.Read(report.Source.Path) != report.Source.Stamp ||
-            SourceStamp.Read(report.Target.Path) != report.Target.Stamp)
+        return destination;
+    }
+
+    private static PdfResult ExportDrawingPdf(DrawingSnapshot target, DrawingSnapshot? source,
+        IReadOnlyList<PdfDrawingNote> notes, string destination, PdfContent content,
+        IProgress<OperationProgress>? progress, CancellationToken cancellationToken, bool english,
+        DrawingHistoryReport? history)
+    {
+        destination = RequireDestination(destination);
+        if (source is not null) LocalDrawing.RequireAvailable(source.Path);
+        LocalDrawing.RequireAvailable(target.Path);
+        if ((source is not null && SourceStamp.Read(source.Path) != source.Stamp) ||
+            SourceStamp.Read(target.Path) != target.Stamp)
             throw new InvalidOperationException("工程图在验证后已修改，请重新验证再导出。");
 
         using var session = SolidWorksSession.Connect();
         using var work = new ReviewFiles();
-        progress?.Report(new OperationProgress("创建公制工程图校审副本", 12));
-        File.Copy(report.Target.Path, work.Drawing, overwrite: false);
+        progress?.Report(new OperationProgress(history is null ? "创建公制工程图校审副本" : "创建历史目标工程图校审副本", 12));
+        File.Copy(target.Path, work.Drawing, overwrite: false);
         File.SetAttributes(work.Drawing, FileAttributes.Normal);
-        if (SourceStamp.Read(report.Target.Path) != report.Target.Stamp)
+        if (SourceStamp.Read(target.Path) != target.Stamp)
             throw new InvalidOperationException("工程图在验证后已修改，请重新验证再导出。");
+        if (history is not null && DrawingHistoryPdf.HashDrawing(work.Drawing) != history.TargetHash)
+            throw VerificationService.ChangedHistoryInput();
         cancellationToken.ThrowIfCancellationRequested();
 
         (int Inline, int Unplaced, int LegendSheets) annotations;
@@ -49,11 +75,11 @@ internal static class NativePdfExporter
             var model = lease.Model;
             var drawing = (IDrawingDoc)model;
             session.Activate(model);
-            if (!SheetNames(drawing).SequenceEqual(report.Target.Sheets.Select(sheet => sheet.Name), StringComparer.Ordinal))
+            if (!SheetNames(drawing).SequenceEqual(target.Sheets.Select(sheet => sheet.Name), StringComparer.Ordinal))
                 throw new InvalidOperationException("校审副本的图纸页与原图不同。");
             var layers = CreateLayers(model, english);
-            progress?.Report(new OperationProgress("在公制工程图上布置旁注与图例", 32));
-            annotations = Annotate(model, drawing, report, content, layers, english, cancellationToken);
+            progress?.Report(new OperationProgress(history is null ? "在公制工程图上布置旁注与图例" : "在历史目标工程图上布置旁注与图例", 32));
+            annotations = Annotate(model, drawing, target, notes, content, layers, english, cancellationToken, history);
 
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report(new OperationProgress("SOLIDWORKS 正在导出 PDF", 82));
@@ -67,17 +93,16 @@ internal static class NativePdfExporter
     }
 
     private static (int Inline, int Unplaced, int LegendSheets) Annotate(IModelDoc2 model, IDrawingDoc drawing,
-        ValidationReport report, PdfContent content, Layers layers, bool english, CancellationToken cancellationToken)
+        DrawingSnapshot target, IReadOnlyList<PdfDrawingNote> notes, PdfContent content, Layers layers, bool english,
+        CancellationToken cancellationToken, DrawingHistoryReport? history)
     {
-        var selected = report.Rows
-            .Where(row => content == PdfContent.All || row.Status != CheckStatus.Passed).ToArray();
-        var bySheet = selected.ToLookup(row => row.Target?.Sheet, StringComparer.OrdinalIgnoreCase);
-        var targetText = report.Target.Marks.Where(mark => mark.TextBounds.HasValue)
+        var bySheet = notes.ToLookup(note => note.Target?.Sheet, StringComparer.OrdinalIgnoreCase);
+        var targetText = target.Marks.Where(mark => mark.TextBounds.HasValue)
             .ToLookup(mark => mark.Sheet, StringComparer.OrdinalIgnoreCase);
         int inline = 0;
         int legendSheets = 0;
 
-        foreach (var sheet in report.Target.Sheets)
+        foreach (var sheet in target.Sheets)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!drawing.ActivateSheet(sheet.Name))
@@ -85,28 +110,28 @@ internal static class NativePdfExporter
             drawing.EditSheet();
             var occupied = new List<PaperBox>(sheet.Occupied);
             var nearbyText = targetText[sheet.Name];
-            foreach (var row in bySheet[sheet.Name])
+            if (history is not null && WriteLegend(model, sheet, occupied, layers, content, english, cancellationToken, history))
+                legendSheets++;
+            foreach (var note in bySheet[sheet.Name])
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (WriteInline(model, row, row.Target!, sheet, occupied, nearbyText, layers.For(row.Status), english))
+                if (WriteInline(model, note, note.Target!, sheet, occupied, nearbyText, layers.For(note.Status)))
                     inline++;
             }
-            if (WriteLegend(model, sheet, occupied, layers, content, english, cancellationToken))
+            if (history is null && WriteLegend(model, sheet, occupied, layers, content, english, cancellationToken, null))
                 legendSheets++;
         }
 
-        return (inline, selected.Length - inline, legendSheets);
+        return (inline, notes.Count - inline, legendSheets);
     }
 
-    private static bool WriteInline(IModelDoc2 model, ValidationRow row, DrawingMark mark, DrawingSheet sheet,
-        List<PaperBox> occupied, IEnumerable<DrawingMark> nearbyText, string layer, bool english)
+    private static bool WriteInline(IModelDoc2 model, PdfDrawingNote note, DrawingMark mark, DrawingSheet sheet,
+        List<PaperBox> occupied, IEnumerable<DrawingMark> nearbyText, string layer)
     {
-        bool hasReason = row.Status != CheckStatus.Passed;
-        string rawReason = english ? global::CadLocalization.Evidence(row.Reason) : row.Reason;
-        string status = english ? global::CadLocalization.Status(row.Status) : row.StatusLabel;
-        string reason = string.Join(" ", rawReason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        string reason = string.Join(" ", note.Reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .TrimEnd('。', '.').Replace('<', '〈').Replace('>', '〉');
-        string text = hasReason ? $"{status} · {reason}" : status;
+        bool hasReason = note.Status != CheckStatus.Passed && reason.Length != 0;
+        string text = hasReason ? $"{note.Label} · {reason}" : note.Label;
         var layouts = hasReason
             ? NoteLayouts(text).Concat(NoteLayouts(reason)).ToArray()
             : [[text]];
@@ -254,39 +279,61 @@ internal static class NativePdfExporter
     }
 
     private static bool WriteLegend(IModelDoc2 model, DrawingSheet sheet, List<PaperBox> occupied,
-        Layers layers, PdfContent content, bool english, CancellationToken cancellationToken)
+        Layers layers, PdfContent content, bool english, CancellationToken cancellationToken,
+        DrawingHistoryReport? history)
     {
         const double height = 0.0028;
-        const double margin = 0.018;
+        // Reserve extra clearance from the saved sheet frame for the history header.
+        double margin = history is null ? 0.018 : Math.Clamp(Math.Min(sheet.Width, sheet.Height) * 0.08, 0.020, 0.030);
         const double gap = 0.004;
         const double step = 0.006;
         const double padding = 0.0012;
-        var items = new List<(string Text, string Layer)>
+        var items = new List<(string Text, string Layer)>();
+        if (history is null)
         {
-            (english ? "Review legend" : "校审说明", layers.Legend),
-            (english ? "Red: Difference" : "红色 差异", layers.Difference),
-            (english ? "Orange: Needs review" : "橙色 待确认", layers.Review)
-        };
-        if (content == PdfContent.All) items.Add((english ? "Blue: Passed" : "蓝色 通过", layers.Passed));
-        double width = items.Sum(item => NoteWidth(item.Text, height)) + gap * (items.Count - 1);
-        double boxHeight = height * 1.35;
-        for (double y = sheet.Height - margin - padding; y >= margin + padding + boxHeight; y -= step)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            for (double x = margin + padding; x + width + padding <= sheet.Width - margin; x += step)
-            {
-                var box = new PaperBox(x, y - boxHeight, x + width, y).Inflate(padding);
-                if (!HasSpace(box, sheet, occupied, margin)) continue;
-                double left = x;
-                foreach (var (text, layer) in items)
-                {
-                    AddNote(model, text, new PaperPoint(left, y), layer, height);
-                    left += NoteWidth(text, height) + gap;
-                }
-                return true;
-            }
+            items.Add((english ? "Review legend" : "校审说明", layers.Legend));
+            items.Add((english ? "Red: Difference" : "红色 差异", layers.Difference));
         }
+        else items.Add((english ? "Red · Changes" : "红色 变更", layers.Difference));
+        items.Add((english ? "Orange: Needs review" : "橙色 待确认", layers.Review));
+        if (content == PdfContent.All)
+            items.Add((history is null ? english ? "Blue: Passed" : "蓝色 通过" :
+                english ? "Blue · Unchanged" : "蓝色 未变化", layers.Passed));
+        if (history is null) return TryWrite([items]);
+
+        (string, string)[] heading = [(DrawingHistoryPdf.Heading(history, english), layers.Legend)];
+        (string, string)[] fileName = [(history.FileName, layers.Legend)];
+        if (TryWrite([heading, fileName, items]) || TryWrite([heading, items])) return true;
+        // Prefer a version identifier when the complete legend cannot fit.
+        TryWrite([heading]);
         return false;
+
+        bool TryWrite(IReadOnlyList<IReadOnlyList<(string Text, string Layer)>> lines)
+        {
+            double width = lines.Max(line => line.Sum(item => NoteWidth(item.Text, height)) + gap * (line.Count - 1));
+            double boxHeight = height * (1.35 + (lines.Count - 1) * LineSpacing);
+            for (double y = sheet.Height - margin - padding; y >= margin + padding + boxHeight; y -= step)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                for (double x = margin + padding; x + width + padding <= sheet.Width - margin; x += step)
+                {
+                    var box = new PaperBox(x, y - boxHeight, x + width, y).Inflate(padding);
+                    if (!HasSpace(box, sheet, occupied, margin)) continue;
+                    for (int lineIndex = 0; lineIndex < lines.Count; lineIndex++)
+                    {
+                        double left = x;
+                        foreach (var (text, layer) in lines[lineIndex])
+                        {
+                            AddNote(model, text, new PaperPoint(left, y - lineIndex * height * LineSpacing), layer, height);
+                            left += NoteWidth(text, height) + gap;
+                        }
+                    }
+                    occupied.Add(box);
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     private static double NoteWidth(string text, double height) =>
