@@ -301,6 +301,17 @@ export function cachedPageLayers(page: PageRef, targetWidth: number, allowLower 
   if (best) touchCache('layers', best.key);
   return best?.layers;
 }
+// A decode failure must not poison Retry. A newer request for the same
+// page/width may already have replaced this exact entry.
+export function discardPageLayers(failed: RenderedPageLayers) {
+  for (const [key, value] of layerCache) {
+    if (value !== failed) continue;
+    const id = 'layers:' + key, entry = cacheOrder.get(id);
+    if (entry) { cacheBytes -= entry.bytes; cacheOrder.delete(id); }
+    layerCache.delete(key);
+  }
+}
+
 export function renderPageLayers(page: PageRef, targetWidth: number, thumbnail = false, lease?: RenderLease): Promise<RenderedPageLayers> {
   const reference = rasterReference(page), width = Math.max(1, Math.round(targetWidth));
   const key = `${JSON.stringify(reference)}:${width}`;

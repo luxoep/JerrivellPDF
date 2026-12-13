@@ -3,11 +3,11 @@
 
 [English](QUICK_START.md) · [首页](../README.md)
 
-适用于 Windows x64 上的 Jerrivell PDF 0.16.2。安装完成后，文档在本机处理。
+适用于 Windows x64 上的 Jerrivell PDF 0.16.3。安装完成后，文档在本机处理。
 
 ## 安装或升级
 
-1. 从 GitHub 下载 Windows x64 安装包，并对照安装包目录中的 `SHA256SUMS.txt` 核对 SHA-256。[0.16.2 稳定版安装包](../installers/) · [归档发行版](https://github.com/luxoep/JerrivellPDF/releases)
+1. 从 GitHub 下载 Windows x64 安装包，并对照安装包目录中的 `SHA256SUMS.txt` 核对 SHA-256。[0.16.3 稳定版安装包](../installers/) · [归档发行版](https://github.com/luxoep/JerrivellPDF/releases)
 2. 如有需要，单独安装 Microsoft Edge WebView2 Evergreen Runtime（x64）。离线电脑可提前取得微软独立安装程序，再传到目标电脑安装。[WebView2 下载](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
 3. 运行 Jerrivell PDF 安装包，再从开始菜单打开 **Jerrivell PDF**。在其他电脑上使用完整安装包，以取得匹配的 PDFium 和许可文件。
 
@@ -38,7 +38,7 @@
 - 使用「编辑原文」或「文字行」处理受支持的原有文字和对象。可调整的范围取决于原文档的字体和内部结构。
 - 在「添加内容 → 签名」中手写、键入姓名或导入签名图片，也可保存为本机模板供复用。放置时显示本机日期、时间和 UTC 偏移，由设备时钟记录。证书签名属于单独的操作流程。
 - 在「编辑原文 → 提取或剪切特征」勾画轮廓。选择「自由曲线（手动闭合）」，画完后点「闭合曲线」。「复制为片段」会保留原位置的内容，「剪切为片段」会用白底覆盖原位置。片段可移动、调整大小、以 90° 为单位旋转或换色，轮廓内的纸底和笔迹保持不透明。
-- 使用「标记 → 页面局部擦除」裁掉选区内图片和受支持的嵌套内容的显示。要修补单张图片时，可使用图像橡皮擦。局部擦除和剪切后的 PDF 仍可能保留底层数据，分享时应按含有原始数据处理。
+- 从「编辑原文」或「标记」进入「页面局部擦除」。保留独立文字和线条时选「裁掉图片内容」，白纸上的混合内容选「白底覆盖」。拖动选区和控制点调整后再应用。单张图片需要修补底色时，使用图片橡皮擦。裁掉、覆盖和剪切后的底层数据仍可能恢复。[选区操作与限制](EDITING-0.16.3.md#简体中文)
 
 ## 对比图纸和继续复核
 
@@ -59,4 +59,4 @@
 | 网页开发预览只能查看排版 | 使用 Windows 桌面版处理 PDF。开发时运行 Tauri 应用。 |
 | 图纸对比出现大量差异 | 重新核对页对、分析尺寸、方向和对齐，再检查 DPI 和容差。 |
 
-[源码构建](BUILDING.zh-CN.md) · [发布验证](VALIDATION.zh-CN.md) · [版本列表](RELEASES.zh-CN.md)
+[源码构建](BUILDING.zh-CN.md) · [发布验证](EDITING-0.16.3.md#验证) · [版本列表](RELEASES.zh-CN.md)

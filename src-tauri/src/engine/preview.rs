@@ -64,53 +64,72 @@ impl<'a> PdfEngine<'a> {
         let mut content = reference.clone();
         content.overlays.clear();
         content.decorations.clear();
-        let mut images = Vec::new();
-        for group in 0..3 {
-            let document = self.prepare_document(&[content.clone()])?;
-            let mut page = document.pages().get(0).map_err(pdf_error)?;
-            page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
-            for index in (0..page.objects().len() as usize).rev() {
-                let keep = match group {
-                    0 => index < pivot,
-                    1 => index == pivot,
-                    _ => index > pivot,
-                };
-                if !keep {
-                    page.objects()
-                        .get(index)
-                        .map_err(pdf_error)?
-                        .set_inactive()
-                        .map_err(pdf_error)?;
-                }
-            }
-            // This page is rendered and discarded. Regenerating content here
-            // can change shared graphics state between untouched streams.
-            let (width, height) =
-                render_dimensions(page.width().value, page.height().value, target_width, false)?;
+        // Isolate the three paint groups on one temporary page. Rebuilding it
+        // for each group would also reapply every native text/image edit.
+        let mut document = self.prepare_document(&[content])?;
+        let mut page = document.pages().get(0).map_err(pdf_error)?;
+        page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
+        let size = render_dimensions(page.width().value, page.height().value, target_width, false)?;
+        let render = |page: &PdfPage<'_>, clear| {
             let bitmap = page
                 .render_with_config(
                     &PdfRenderConfig::new()
-                        .set_target_size(width as i32, height as i32)
+                        .set_target_size(size.0 as i32, size.1 as i32)
                         .render_form_data(false)
                         .render_annotations(false)
-                        .set_clear_color(if group == 0 {
-                            PdfColor::WHITE
-                        } else {
-                            PdfColor::new(0, 0, 0, 0)
-                        }),
+                        .set_clear_color(clear),
                 )
                 .map_err(pdf_error)?
                 .as_image()
                 .map_err(pdf_error)?;
-            images.push(encoded(bitmap)?.0);
+            encoded(bitmap)
+        };
+        // Only toggle active objects. Regenerating streams between passes
+        // would change shared graphics state and could shift object indices.
+        let mut selected = page.objects().get(pivot).map_err(pdf_error)?;
+        if !selected.is_active().map_err(pdf_error)? {
+            return Err("所选对象不可见，无法实时预览。".into());
         }
-        let mut raster = reference.clone();
-        raster.overlays.clear();
-        let foreground = self.render_page_layers(&raster, target_width)?.foreground;
+        selected.set_inactive().map_err(pdf_error)?;
+        let mut above = Vec::new();
+        for index in pivot + 1..page.objects().len() as usize {
+            let mut object = page.objects().get(index).map_err(pdf_error)?;
+            if object.is_active().map_err(pdf_error)? {
+                object.set_inactive().map_err(pdf_error)?;
+                above.push(index);
+            }
+        }
+        let (lower, lower_bytes) = render(&page, PdfColor::WHITE)?;
+        for index in 0..pivot {
+            page.objects()
+                .get(index)
+                .map_err(pdf_error)?
+                .set_inactive()
+                .map_err(pdf_error)?;
+        }
+        selected.set_active().map_err(pdf_error)?;
+        let (moving, moving_bytes) = render(&page, PdfColor::new(0, 0, 0, 0))?;
+        selected.set_inactive().map_err(pdf_error)?;
+        drop(selected);
+        for index in above {
+            page.objects()
+                .get(index)
+                .map_err(pdf_error)?
+                .set_active()
+                .map_err(pdf_error)?;
+        }
+        let (upper, upper_bytes) = render(&page, PdfColor::new(0, 0, 0, 0))?;
+        let foreground = self.render_foreground(
+            &mut document,
+            &mut page,
+            reference,
+            size,
+            lower_bytes + moving_bytes + upper_bytes,
+        )?;
         Ok(ObjectPreviewLayers {
-            lower: images.remove(0),
-            moving: images.remove(0),
-            upper: images.remove(0),
+            lower,
+            moving,
+            upper,
             foreground,
         })
     }
@@ -131,19 +150,46 @@ impl<'a> PdfEngine<'a> {
         let mut page = document.pages().get(0).map_err(pdf_error)?;
         let (width, height) =
             render_dimensions(page.width().value, page.height().value, target_width, false)?;
+        let background = page
+            .render_with_config(
+                &PdfRenderConfig::new()
+                    .set_target_size(width as i32, height as i32)
+                    .render_form_data(false)
+                    .render_annotations(false),
+            )
+            .map_err(pdf_error)?
+            .as_image()
+            .map_err(pdf_error)?;
+        let (background, background_bytes) = encoded(background)?;
+        let foreground = self.render_foreground(
+            &mut document,
+            &mut page,
+            reference,
+            (width, height),
+            background_bytes,
+        )?;
+        Ok(RenderedPageLayers {
+            background,
+            foreground,
+        })
+    }
+
+    /// Last pass on a disposable page. Both the reader and object drag
+    /// preview need these same layers, without rendering a second background.
+    fn render_foreground(
+        &self,
+        document: &mut PdfDocument<'a>,
+        page: &mut PdfPage<'a>,
+        reference: &PageRef,
+        (width, height): (u32, u32),
+        mut total_bytes: usize,
+    ) -> Result<Vec<RenderedPreviewLayer>, String> {
         let config = || {
             PdfRenderConfig::new()
                 .set_target_size(width as i32, height as i32)
                 .render_form_data(false)
         };
-        let background = page
-            .render_with_config(&config().render_annotations(false))
-            .map_err(pdf_error)?
-            .as_image()
-            .map_err(pdf_error)?;
-        let (background, background_bytes) = encoded(background)?;
         let mut foreground = Vec::new();
-        let mut total_bytes = background_bytes;
         let annotations: Vec<_> = page
             .annotations()
             .iter()
@@ -156,11 +202,11 @@ impl<'a> PdfEngine<'a> {
             .collect();
         if !reference.decorations.is_empty() || !annotations.is_empty() {
             page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
-            clear_content(&mut page)?;
+            clear_content(page)?;
             if !reference.decorations.is_empty() {
                 self.append_decorations(
-                    &mut document,
-                    &mut page,
+                    document,
+                    page,
                     reference,
                     &mut content::ContentFontCache::default(),
                 )?;
@@ -179,7 +225,7 @@ impl<'a> PdfEngine<'a> {
                     image,
                     blend_mode: OverlayBlendMode::Normal,
                 });
-                clear_content(&mut page)?;
+                clear_content(page)?;
             }
             // Standard highlight appearances use Multiply. A transparent PNG
             // cannot retain that operator by itself: render highlight and normal
@@ -223,9 +269,6 @@ impl<'a> PdfEngine<'a> {
             return Err("合计预览图层超过大小限制，请降低缩放比例。".into());
         }
 
-        Ok(RenderedPageLayers {
-            background,
-            foreground,
-        })
+        Ok(foreground)
     }
 }

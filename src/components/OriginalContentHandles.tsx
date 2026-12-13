@@ -36,12 +36,14 @@ export function OriginalContentHandles({ objects, contentEdits, selectedId, onSe
     if (!rectangle.width || !rectangle.height) return;
     gesture.current = { object, original: object.bounds, next: object.bounds, kind, pointerId: event.pointerId, x: event.clientX, y: event.clientY, rectangle, page, key: inspectionKey };
     event.currentTarget.setPointerCapture(event.pointerId);
-    setPreview({ id: contentObjectId(object), bounds: object.bounds, object, page, key: inspectionKey });
   };
   const move = (event: PointerEvent<HTMLDivElement>) => {
     const active = gesture.current;
     if (!active || event.pointerId !== active.pointerId || disabled) return;
     event.preventDefault(); event.stopPropagation();
+    // A click selects the object without swapping the entire page for the
+    // drag preview. Filter tiny pointer jitter until the drag really starts.
+    if (active.next === active.original && Math.hypot(event.clientX - active.x, event.clientY - active.y) < 2) return;
     const dx = (event.clientX - active.x) / active.rectangle.width, dy = (event.clientY - active.y) / active.rectangle.height;
     active.next = active.kind === 'move' ? translatedContentBounds(active.original, dx, dy)
       : boundedContentBounds({ ...active.original, width: Math.max(.0001, Math.min(1 - active.original.x, active.original.width + dx)), height: Math.max(.0001, Math.min(1 - active.original.y, active.original.height + dy)) });
@@ -50,6 +52,7 @@ export function OriginalContentHandles({ objects, contentEdits, selectedId, onSe
   const finish = (event: PointerEvent<HTMLDivElement>, cancel = false) => {
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
+    if (!cancel && !disabled) move(event);
     event.preventDefault(); event.stopPropagation(); gesture.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     if (cancel || disabled || !objects.some(object => object.objectIndex === active.object.objectIndex && object.fingerprint === active.object.fingerprint)) { setPreview(null); return; }
@@ -59,7 +62,8 @@ export function OriginalContentHandles({ objects, contentEdits, selectedId, onSe
     } else setPreview(null);
   };
   const candidates = objects.filter(object => !object.deleted && object.bounds.width > 0 && object.bounds.height > 0 && (layer === 'all' || object.kind === layer));
-  const previewObject = preview?.object ?? candidates.find(object=>contentObjectId(object)===(hoveredId || selectedId));
+  const previewObject = preview?.object ?? (!disabled && !eraseMode && hoveredId
+    ? candidates.find(object => contentObjectId(object) === hoveredId) : undefined);
   return <div ref={root} className="original-content-handles" aria-label={t('PDF 原有对象选择与位置控制', 'Original PDF object selection and placement')}>
     <OriginalObjectPreview page={preview?.page ?? page} object={previewObject?.kind === 'path' ? undefined : previewObject} bounds={preview?.bounds} visible={Boolean(preview)}/>
     {candidates.filter(object => (object.kind !== 'path' && object.kind !== 'unsupported') || contentObjectId(object) === selectedId).map(object => {

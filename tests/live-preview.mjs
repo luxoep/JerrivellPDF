@@ -88,10 +88,11 @@ const react = {
   useState(initial) { const current = host, index = current.cursor++; if (!(index in current.slots)) current.slots[index] = typeof initial === 'function' ? initial() : initial; return [current.slots[index], value => current.slots[index] = typeof value === 'function' ? value(current.slots[index]) : value]; },
   useEffect(effect, deps) { const current = host, index = current.cursor++, old = current.slots[index]; if (!old || deps.some((value, i) => value !== old.deps[i])) { old?.cleanup?.(); current.slots[index] = { deps }; current.effects.push(() => current.slots[index].cleanup = effect()); } },
 };
+react.useLayoutEffect = react.useEffect;
 const hook = load('../src/usePageLayers.ts', {
   require(name) { if (name === 'react') return react; if (name === './backend') return backend; throw new Error(name); },
   window: { setTimeout(callback) { timers.set(++timer, callback); return timer; }, clearTimeout(id) { timers.delete(id); } },
-  Image: class { async decode() { if (pendingDecode) await pendingDecode; } },
+  Image: class { async decode() { if (this.src === 'bad-frame') throw new Error('invalid bitmap'); if (pendingDecode) await pendingDecode; } },
 });
 const state = { cursor: 0, slots: [], effects: [] }; let currentPage = { ...page, overlays: [] }, width = 800;
 function render() { host = state; host.cursor = 0; host.effects = []; const value = hook.usePageLayers(currentPage, width, true); for (const effect of host.effects) effect(); return value; }
@@ -113,6 +114,60 @@ const cloneTimers=timers.size;const cloneState={cursor:0,slots:[],effects:[]};ho
 const clone=hook.usePageLayers({...page,id:'copied-page'},1000,true);
 for(const effect of cloneState.effects)effect();
 assert.ok(clone.layers);assert.equal(clone.loading,false);assert.equal(timers.size,cloneTimers,'A copied page does not flash a loading placeholder or schedule another raster');
+// A generated source reuses the workspace sheet. Let the thumbnail win
+// the network-free IPC race, then hold the full-size decode across a redraw.
+currentPage = { ...page, overlays: page.overlays, pageIndex: 0 };
+width = 1000; result = render(); runTimers();
+const prior = result.layers;
+assert.equal(prior.background.width, 1000);
+const generated = { ...currentPage, documentId: 'generated-123-1', overlays: [] };
+currentPage = generated;
+result = render();
+assert.equal(result.layers, prior, 'Generating an edited page never empties the sheet');
+assert.equal(result.framePage.overlays.length, 1, 'Use the complete old frame before the overlay is baked in');
+assert.equal(result.loading, true);
+const thumbState = { cursor: 0, slots: [], effects: [] };
+host = thumbState;
+hook.usePageLayers(currentPage, 154, true, true);
+for (const effect of host.effects) effect();
+runTimers();
+const fullRequest = next('render_page_layers');
+assert.equal(fullRequest.args.targetWidth, 1000);
+const newLayers = { background: { ...layers.background, width: 1000, dataUrl: 'edited' }, foreground: [] };
+fullRequest.resolve(newLayers);
+pendingDecode = new Promise(resolve => decodeReady = resolve);
+await flush();
+pendingDecode = null;
+const thumbRequest = next('render_page_layers');
+assert.equal(thumbRequest.args.targetWidth, 154);
+thumbRequest.resolve({ background: { ...layers.background, width: 154 }, foreground: [] });
+await flush(); await flush();
+result = render();
+assert.equal(result.layers, prior, 'A finished thumbnail cannot replace an older sharp frame');
+assert.equal(result.loading, true, 'Stale pixels remain locked through thumbnail decode');
+decodeReady(); await flush(); await flush(); result = render();
+assert.equal(result.layers, newLayers);
+assert.equal(result.framePage.overlays.length, 0);
+assert.equal(result.loading, false);
+currentPage = page; result = render();
+assert.equal(result.layers, prior, 'Undo displays the decoded old page with its editable overlays');
+assert.equal(result.framePage.overlays.length, 1);
+currentPage = { ...generated, documentId: 'generated-123-2' }; result = render(); runTimers();
+next('render_page_layers').reject('failed refresh'); await flush(); result = render();
+assert.equal(result.error, 'failed refresh'); assert.equal(result.loading, true);
+result.retry(); render(); runTimers();
+next('render_page_layers').resolve(newLayers); await flush(); result = render();
+assert.equal(result.error, ''); assert.equal(result.loading, false);
+currentPage = { ...generated, documentId: 'generated-123-3' }; result = render(); runTimers();
+next('render_page_layers').resolve({ ...newLayers, background: { ...newLayers.background, dataUrl: 'bad-frame' } });
+await flush(); await flush(); result = render();
+assert.match(result.error, /invalid bitmap/); assert.equal(result.layers, newLayers);
+assert.equal(backend.cachedPageLayers(currentPage,width), undefined, 'A failed decode cannot poison Retry');
+result.retry(); render(); runTimers();
+next('render_page_layers').resolve(newLayers); await flush(); await flush(); result = render();
+assert.equal(result.error, ''); assert.equal(result.loading, false);
+currentPage = { ...page, id: 'different-sheet', documentId: 'unrelated' }; result = render();
+assert.equal(result.layers, null, 'A new sheet never inherits the old generated source');
 const jsx = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
 const geometry = load('../src/viewerGeometry.ts', {});
 const live = load('../src/components/LivePageImage.tsx', { require(name) {

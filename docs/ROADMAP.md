@@ -3,7 +3,7 @@
 
 [简体中文](ROADMAP.zh-CN.md) · [Project home](../README.md)
 
-Jerrivell PDF 0.16.1 is the Windows baseline for the next round of work. Feature development starts after the maintainer completes hands-on testing of 0.16.1. [Current release](RELEASES.md) · [0.16.1 validation](VALIDATION.md)
+Jerrivell PDF 0.16.3 improves same-page edits and object inspection on dense pages. Erasing and feature extraction now share adjustable selections. The versions below are planning targets. [Current release](RELEASES.md) · [Editing and validation](EDITING-0.16.3.md#validation)
 
 ## Feature roadmap
 
@@ -17,8 +17,8 @@ Jerrivell PDF 0.16.1 is the Windows baseline for the next round of work. Feature
 
 ### 0.17.1 · Precise original-content selection and sharper previews
 
-- Start with rectangles and ellipses in **Extract or cut feature**. Keep the one-pixel guide and let users drag the edges, nudge the selection with the arrow keys and enter its position and size in millimeters.
-- Request a sharper raster after zoom settles. Keep the current preview visible until its replacement is ready. Use bounded viewport rendering for large drawings where needed.
+- Build on the eight handles, arrow-key adjustments and one-pixel guides in 0.16.3. Add millimetre fields for the position and size of rectangular and elliptical selections.
+- The preview already requests a sharper image after zooming. Explore rendering only visible tiles of large drawings to bound memory use and keep selections in page coordinates.
 
 **Acceptance check.** Adjust the same area at 100%, 605% and 800% on landscape, portrait and rotated pages. Verify that the final copy or cut follows the confirmed page coordinates and can be undone in one step.
 
@@ -47,7 +47,7 @@ Jerrivell PDF 0.16.1 is the Windows baseline for the next round of work. Feature
 
 ## Next optimization · CPU and GPU acceleration
 
-Version 0.16.0 shipped higher-resolution page crop previews and CPU-parallel drawing tiles. Use 0.16.1 as the baseline for profiling, multi-document improvements and optional GPU evaluation.
+Version 0.16.0 shipped higher-resolution page crop previews and CPU-parallel drawing tiles. Use 0.16.3 as the baseline for profiling, multi-document improvements and optional GPU evaluation.
 
 ### 1. Measure the pipeline and improve reading
 
@@ -65,6 +65,6 @@ Version 0.16.0 shipped higher-resolution page crop previews and CPU-parallel dra
 - Prototype local pixel difference and alignment scoring with `wgpu` and Direct3D 12 if those stages dominate the CPU baseline. Include transfers to and from GPU memory, tile assembly and report generation in the total time. Keep a bounded tile size and fall back to CPU when the adapter is unsupported or GPU execution fails.
 - Use the CPU result as the reference for difference masks, region coordinates and PNG/CSV output. Adopt GPU compute only if it improves total time for representative large 300/600 DPI drawing pairs while preserving those results. Record peak memory use alongside timings.
 
-**Acceptance checks.** Compare 0.16.1 and the optimized build with the same files, settings and machine. Check that 100% previews stop redrawing at rest, high zoom recovers fine line detail, and the reader stays responsive while a background job runs. Record median and 95th-percentile interaction latency, total comparison time and peak memory. Verify that cancellation leaves source files intact and that project reopening and export still pass.
+**Acceptance checks.** Compare 0.16.3 and the optimized build with the same files, settings and machine. Check that 100% previews stop redrawing at rest, high zoom recovers fine line detail, and the reader stays responsive while a background job runs. Record median and 95th-percentile interaction latency, total comparison time and peak memory. Verify that cancellation leaves source files intact and that project reopening and export still pass.
 
 All processing and measurement run locally. Publish only synthetic or authorized public fixtures and results. Prefer MIT or Apache-2.0 for new dependencies and run the project's license checks on added crates, enabled backends and distributed dependencies before shipping.

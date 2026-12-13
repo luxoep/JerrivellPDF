@@ -34,3 +34,7 @@
 .oc-original-text summary:hover { background: #f1f8f5; border-color: #a3c9bb; }
 .oc-text-actions :is(button, summary):focus-visible { outline: 2px solid #2c7775; outline-offset: 1px; }
 .oc-original-text p { margin: 6px 0 0; }
+
+.oc-region-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.oc-region-actions .oe-action { flex: 1 1 132px; min-height: 34px; height: auto; padding: 6px; line-height: 1.35; white-space: normal; }
+.oc-region-actions .oe-action svg { flex: none; }

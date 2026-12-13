@@ -20,11 +20,11 @@ function PageRaster({ page, width, index, total, controls, onActivate, visible, 
   const { t } = useI18n();
   // Nearby wheel ticks share one raster resolution; CSS geometry remains exact.
   const targetWidth = rasterTargetWidth(visible ? width : Math.min(width, 384), visible ? pixelRatio : 1, page);
-  const { layers, error, loading, refreshing } = usePageLayers(page, targetWidth, true, false, !visible);
+  const { layers, framePage, error, loading, refreshing, retry } = usePageLayers(page, targetWidth, true, false, !visible);
   const [placement, setPlacement] = useState<PageOverlay | null>(null);
-  return <><div className="pdf-sheet" aria-busy={loading || refreshing} onPointerDownCapture={() => onActivate?.(page.id)}>
-    {layers ? <LivePageImage page={page} layers={layers} placement={placement} label={t(`文档第 ${index + 1} 页`, `Document page ${index + 1}`)}/> : error ? <div className="page-placeholder error"><CircleAlert size={28}/><h3>{t('这一页未能加载', 'This page could not be loaded')}</h3><p>{t(error)}</p></div> : <div className="page-placeholder"><LoaderCircle size={27} className="spin"/><p>{t(`正在呈现第 ${index + 1} 页`, `Rendering page ${index + 1}`)}</p></div>}
-    {layers && error && <div className="page-refresh-status error" role="alert"><CircleAlert size={13}/>{t(error)}</div>}
+  return <><div className="pdf-sheet" aria-busy={!error && (loading || refreshing)} onPointerDownCapture={() => onActivate?.(page.id)}>
+    {layers ? <LivePageImage page={framePage} layers={layers} placement={loading ? null : placement} label={t(`文档第 ${index + 1} 页`, `Document page ${index + 1}`)}/> : error ? <div className="page-placeholder error"><CircleAlert size={28}/><h3>{t('这一页未能加载', 'This page could not be loaded')}</h3><p>{t(error)}</p><button type="button" onClick={retry}>{t('重试','Retry')}</button></div> : <div className="page-placeholder"><LoaderCircle size={27} className="spin"/><p>{t(`正在呈现第 ${index + 1} 页`, `Rendering page ${index + 1}`)}</p></div>}
+    {layers && error && <div className="page-refresh-status error" role="alert"><CircleAlert size={13}/>{t(error)}<button type="button" onClick={retry}>{t('重试','Retry')}</button></div>}
     {layers && loading && !error && <div className="page-refresh-status" role="status"><LoaderCircle size={13} className="spin"/>{t('正在更新页面内容…', 'Updating page content…')}</div>}
     {controls(page, Boolean(layers) && !error, loading, setPlacement)}
   </div><div className="under-page-label">{String(index + 1).padStart(2, '0')} <span>/</span> {String(total).padStart(2, '0')}</div></>;

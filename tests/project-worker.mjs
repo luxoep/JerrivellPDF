@@ -66,6 +66,16 @@ try {
   // the pending image ID while retaining textSource/markSource/leaderFor.
   await api.backend('save_editable_project', { path, pages: workspace, title: 'Jerry portable project' }, 3);
   await staged.registered;
+  const nav = await load('src/workspaceDocuments.ts');
+  const grouped = join(output, 'grouped.jvp');
+  const derived = { ...second, sourceName: first.sourceName, sourceDocumentId: first.documentId, sourcePageIndex: 7 };
+  await api.backend('save_editable_project', { path: grouped, pages: nav.projectPages([derived, first]), title: 'Grouped pages' }, 3);
+  const reloaded = projectApi.validateLoadedProject(await api.backend('load_editable_project', { path: grouped }, 3));
+  let serial = 0;
+  const restored = nav.restoreWorkspacePages(reloaded.workspace, () => String(++serial));
+  assert.equal(nav.workspaceDocuments(restored).length, 1);
+  assert.equal(restored[0].sourcePageIndex, 7);
+  assert.notEqual(restored[0].documentId, restored[1].documentId);
   const before = await api.renderPage(first, 600);
   const saved = await readFile(path, 'utf8'), disk = JSON.parse(saved);
   assert.ok(!saved.includes('jerrivell-preview-'), 'Project files must not retain unresolved preview IDs');

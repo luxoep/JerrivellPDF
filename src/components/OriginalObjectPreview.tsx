@@ -22,7 +22,7 @@ export function OriginalObjectPreview({ page, object, bounds, visible }: { page?
   const [result,setResult] = useState<{key:string;layers:ObjectPreviewLayers}|null>(null);
   const [error,setError] = useState('');
   useEffect(() => {
-    if (!key || !page || !object || !object.editable || object.deleted) return;
+    if (!key || !page || !object || !object.editable || object.deleted) { setResult(null); return; }
     setError('');
     let disposed = false;
     const lease = { cancelled: false };
@@ -32,7 +32,7 @@ export function OriginalObjectPreview({ page, object, bounds, visible }: { page?
         await decodeObject(layers);
         if(!disposed)setResult({key,layers});
       }).catch(reason=>{if(!disposed && errorMessage(reason)!==cancelledRequest)setError(errorMessage(reason));});
-    },visible ? 0 : 40);
+    },visible ? 0 : 150);
     return ()=>{disposed=true;lease.cancelled=true;window.clearTimeout(timer);};
   },[key,visible]);
   if(visible && error)return <div className="oc-preview-error" role="status">{t('实时预览未能载入，松手后更新页面。','Live preview could not load; the page will update after release.')} {error}</div>;

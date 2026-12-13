@@ -816,6 +816,71 @@ fn page_region_erase_keeps_text_paths_and_original_image_resolution() {
 }
 
 #[test]
+fn paper_cover_masks_overlapping_vectors_and_text_without_destroying_the_source() {
+    let _serial = NATIVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let directory = tempfile::tempdir().unwrap();
+    let input = directory.path().join("cover-source.pdf");
+    let bytes = base_pdf(0, false);
+    fs::write(&input, &bytes).unwrap();
+    let mut engine = PdfEngine::new(native_pdfium());
+    let document = engine.open_document(input.to_str().unwrap(), None).unwrap();
+    let page = plan(&document, 0);
+    let rect = |x, y, right, bottom| {
+        [(x, y), (right, y), (right, bottom), (x, bottom)]
+            .map(|(x, y)| ImagePoint { x, y })
+            .to_vec()
+    };
+    let mask = |regions| GeneratePages::CoverRegions {
+        page: page.clone(),
+        regions,
+    };
+    for invalid in [
+        vec![],
+        vec![rect(0.1, 0.1, 0.4, 0.2); 17],
+        vec![rect(0.1, 0.1, 0.4, 0.2), rect(-0.1, 0.5, 0.1, 0.6)],
+        vec![rect(0.1, 0.2, 0.1, 0.3)],
+    ] {
+        assert!(engine.generate_pages(&mask(invalid)).is_err());
+    }
+    let covered = engine
+        .generate_pages(&mask(vec![
+            rect(0.12, 0.64, 0.45, 0.78),
+            rect(0.60, 0.24, 0.69, 0.32),
+            rect(0.66, 0.24, 0.73, 0.32),
+        ]))
+        .unwrap();
+    let covered = plan(&covered, 0);
+    let before = pixels(engine.render_page(&page, 800).unwrap());
+    let after = pixels(engine.render_page(&covered, 800).unwrap());
+    for x in [505, 540, 565] {
+        assert_ne!(before.get_pixel(x, 170).0, [255; 4]);
+        assert_eq!(after.get_pixel(x, 170).0, [255; 4]);
+    }
+    assert_eq!(before.get_pixel(605, 170), after.get_pixel(605, 170));
+    let ink = |img: &RgbaImage| {
+        img.enumerate_pixels()
+            .filter(|(x, y, p)| (100..355).contains(x) && (390..465).contains(y) && p.0 != [255; 4])
+            .count()
+    };
+    assert!(ink(&before) > 100);
+    assert_eq!(ink(&after), 0);
+    let output = directory.path().join("covered.pdf");
+    engine
+        .save_document(output.to_str().unwrap(), &[covered])
+        .unwrap();
+    let reopened = engine
+        .open_document(output.to_str().unwrap(), None)
+        .unwrap();
+    let reopened = plan(&reopened, 0);
+    assert_eq!(after, pixels(engine.render_page(&reopened, 800).unwrap()));
+    assert!(engine
+        .page_content_text(&reopened)
+        .unwrap()
+        .contains("AlphaOld"));
+    assert_eq!(fs::read(&input).unwrap(), bytes);
+}
+
+#[test]
 fn feature_cutout_keeps_paper_opaque_and_reopens_with_recolor_source() {
     let _serial = NATIVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let directory = tempfile::tempdir().unwrap();

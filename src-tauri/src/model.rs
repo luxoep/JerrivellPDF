@@ -72,6 +72,10 @@ pub enum GeneratePages {
         page: PageRef,
         regions: Vec<Vec<ImagePoint>>,
     },
+    CoverRegions {
+        page: PageRef,
+        regions: Vec<Vec<ImagePoint>>,
+    },
     CutFeature {
         page: PageRef,
         region: Vec<ImagePoint>,

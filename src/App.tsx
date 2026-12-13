@@ -39,7 +39,7 @@ import { OverlayEditor } from './components/OverlayEditor';
 import type { Tab as ContentTab } from './components/OverlayEditor';
 import { fragmentOverlays, MAX_PAGE_CONTENT, mergeFragments } from './pdfFragments';
 import type { FragmentDrop, PdfFragmentItem } from './pdfFragments';
-import { workspaceDocuments } from './workspaceDocuments';
+import { projectPages, restoreWorkspacePages, sourcePosition, workspaceDocumentId, workspaceDocuments } from './workspaceDocuments';
 import { documentSignature, normalizedDocumentPath, retainedDocumentIds, snapshotDirty, workspaceSnapshot } from './documentTabs';
 import type { DocumentTab, DocumentHistory, ReaderViewState, WorkspaceSnapshot } from './documentTabs';
 import './components/document-tabs.css';
@@ -258,7 +258,12 @@ function AppWorkspace() {
     const tabModalOpen = fileDialogOpen || printOpen || pageToolsOpen || lineOpen || Boolean(exportRequest || importRequest || passwordRequest || closeRequest || pixelEdit || erasePage || featurePage) || settingsOpen || showShortcuts;
     const tabBlockedRef = useRef(false);
     tabBlockedRef.current = !!busy || tabModalOpen || inlineEditing;
-    const totalBytes = sources.reduce((sum, source) => sum + source.fileSize, 0);
+    const currentDocumentId = currentPage && workspaceDocumentId(currentPage);
+    const activeSources = useMemo(() => {
+        const ids = new Set(pages.map(page => page.documentId));
+        return sources.filter(source => ids.has(source.id));
+    }, [sources, pages]);
+    const totalBytes = activeSources.reduce((sum, source) => sum + source.fileSize, 0);
     const hasPages = pages.length > 0;
     useLayoutEffect(() => {
         const measure = () => {
@@ -270,7 +275,7 @@ function AppWorkspace() {
         window.addEventListener('resize', measure, { passive: true });
         return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
     }, [hasPages]);
-    const warnings = sources.flatMap((source) => source.warnings.map((message) => ({ source: source.fileName, message })));
+    const warnings = activeSources.flatMap((source) => source.warnings.map((message) => ({ source: source.fileName, message })));
     const [showWarnings, setShowWarnings] = useState(false);
     const resetWorkspace = useCallback(() => {
         inlineEditingRef.current = false; setInlineEditing(false); setTextDrawMode(false);
@@ -598,8 +603,8 @@ function AppWorkspace() {
             const path = await save({ title: t('保存可编辑项目', 'Save editable project'), defaultPath: projectPath || `${title.replace(/\.[^.]+$/, '') || 'Jerrivell'}.jvp`, filters: [{ name: 'Jerrivell Project', extensions: ['jvp'] }] });
             if (!path) return false;
             const snapshot = live.current.pages;
-            validateEditableWorkspace(snapshot);
-            await backend('save_editable_project', { path, pages: snapshot, title: title || 'Jerrivell' }, 3);
+            const archived = validateEditableWorkspace(projectPages(snapshot));
+            await backend('save_editable_project', { path, pages: archived, title: title || 'Jerrivell' }, 3);
             setProjectPath(path); setSavedSignature(signature(snapshot));
             currentSnapshot.current = { ...currentSnapshot.current, projectPath: path, savedSignature: signature(snapshot) };
             notify(t('已保存可编辑项目，文字、折点与源 PDF 均已保留。', 'Editable project saved with text, path nodes and source PDFs.'), 'success');
@@ -642,7 +647,7 @@ function AppWorkspace() {
                 for (const document of loaded.documents) sourceRegistry.current.set(normalizePath(document.path), document);
                 // Portable projects may contain the same page IDs. Runtime view IDs
                 // are unique across tabs so page components cannot share draft state.
-                openTab(paths[0], workspaceSnapshot(loaded.workspace.map(page => ({ ...page, id: nextId() })), loaded.documents, loaded.title, paths[0]));
+                openTab(paths[0], workspaceSnapshot(restoreWorkspacePages(loaded.workspace, nextId), loaded.documents, loaded.title, paths[0]));
                 notify(t('项目已恢复。字体使用本机字体；导出 PDF 请使用“保存副本”。', 'Project restored. Text uses local fonts; use Save copy to export a PDF.'), 'success');
             } catch (error) { notify(errorMessage(error), 'error'); }
             finally { busyRef.current = false; setBusy(''); }
@@ -922,7 +927,7 @@ function AppWorkspace() {
         }
         if (replaceIds) {
             const indices = new Map(replaceIds.map((id, index) => [id, index]));
-            commit(snapshot.map(page => { const index = indices.get(page.id); return index === undefined ? page : { ...fresh[index], id: page.id, sourceName: page.sourceName }; }));
+            commit(snapshot.map(page => { const index = indices.get(page.id); return index === undefined ? page : { ...fresh[index], ...sourcePosition(page), id: page.id, sourceName: page.sourceName }; }));
         } else {
             const at = Math.max(0, Math.min(insertAt, snapshot.length));
             commit([...snapshot.slice(0, at), ...fresh, ...snapshot.slice(at)]);
@@ -954,7 +959,7 @@ function AppWorkspace() {
         if (!overlay || overlay.locked || overlay.textSource || overlay.leaderFor) return false;
         return updatePageOverlays(target.id,(target.overlays??[]).map(value=>value.id===pixelEdit.overlayId?{...value,assetId:image.id,markSource:undefined}:value));
     };
-    const applyEraseRegions = async (regions: ImagePoint[][]) => {
+    const applyEraseRegions = async (regions: ImagePoint[][], coverAll = false) => {
         if (!erasePage || busyRef.current) return;
         const reference = pageReference(erasePage);
         const match = () => live.current.pages.find(page => page.id === erasePage.id
@@ -963,19 +968,21 @@ function AppWorkspace() {
         if (!match()) throw stale();
         documentToolsBusy(true);
         try {
-            const document = await backend<DocumentInfo>('generate_pages', { request: { kind: 'eraseRegions', page: reference, regions } }, 3);
+            const document = await backend<DocumentInfo>('generate_pages', { request: { kind: coverAll ? 'coverRegions' : 'eraseRegions', page: reference, regions } }, 3);
             const target = match();
             if (!target) throw stale();
             setSources(previous => [...previous, document]);
             sourceRegistry.current.set(normalizePath(document.path), document);
             commit(live.current.pages.map(page => page === target
-                ? { ...page, documentId: document.id, pageIndex: 0, rotation: 0, width: document.pages[0].width, height: document.pages[0].height, contentEdits: [] }
+                ? { ...page, ...sourcePosition(page), documentId: document.id, pageIndex: 0, rotation: 0, width: document.pages[0].width, height: document.pages[0].height, contentEdits: [] }
                 : page));
             setOriginalSelected('');
             originalInspectionRef.current = null;
             setOriginalInspection(null);
             setErasePage(null);
-            notify(t('已擦除选区，可撤销。', 'Selected regions erased. Undo is available.'), 'success');
+            notify(coverAll
+                ? t('已用白底覆盖选区。原文仍可恢复，可撤销。', 'Covered with white. Original content is recoverable. Undo is available.')
+                : t('已擦除选区，可撤销。', 'Selected regions erased. Undo is available.'), 'success');
         } finally {
             documentToolsBusy(false);
         }
@@ -1004,7 +1011,7 @@ function AppWorkspace() {
                 setSources(previous => [...previous, document]);
                 sourceRegistry.current.set(normalizePath(document.path), document);
             }
-            const basis = document ? { ...target, documentId: document.id, pageIndex: 0, rotation: 0,
+            const basis = document ? { ...target, ...sourcePosition(target), documentId: document.id, pageIndex: 0, rotation: 0,
                 width: document.pages[0].width, height: document.pages[0].height, contentEdits: [] } : target;
             commit(live.current.pages.map(value => value === target ? { ...basis, overlays: [...(target.overlays ?? []), overlay] } : value));
             setFragments(tray); setActiveOverlayId(id); setContentTab('stamp');
@@ -1234,7 +1241,7 @@ function AppWorkspace() {
     }, [searchTerm, searchPlanKey]);
     useEffect(() => {
         const handleKey = (event: globalThis.KeyboardEvent) => {
-            if (pageToolsOpen || lineOpen || exportRequest) {
+            if (pageToolsOpen || lineOpen || exportRequest || erasePage || featurePage || pixelEdit) {
                 if ((event.ctrlKey || event.metaKey) && ['o', 's', 'p', 'f', 'w'].includes(event.key.toLowerCase())) event.preventDefault();
                 return;
             }
@@ -1347,7 +1354,7 @@ function AppWorkspace() {
         };
         window.addEventListener('keydown', handleKey);
         return () => window.removeEventListener('keydown', handleKey);
-    }, [pageToolsOpen, lineOpen, exportRequest, currentPage, activeOverlayId, updateOverlays, markOpen, printOpen, passwordRequest, importRequest, closeRequest, showShortcuts, showWarnings, settingsOpen, chooseFiles, saveCopy, saveProject, requestCloseDocument, openPrint, pages, redo, undo, deletePages, rotatePages, movePages, goToPage, activeIndex, changeZoom, activateTab]);
+    }, [pageToolsOpen, lineOpen, exportRequest, erasePage, featurePage, pixelEdit, currentPage, activeOverlayId, updateOverlays, markOpen, printOpen, passwordRequest, importRequest, closeRequest, showShortcuts, showWarnings, settingsOpen, chooseFiles, saveCopy, saveProject, requestCloseDocument, openPrint, pages, redo, undo, deletePages, rotatePages, movePages, goToPage, activeIndex, changeZoom, activateTab]);
     const selectThumbnail = (event: React.MouseEvent, page: WorkspacePage, index: number) => {
         if (busyRef.current) return;
         if (event.shiftKey) {
@@ -1371,7 +1378,7 @@ function AppWorkspace() {
     }}>
     <div className="app-main">
       <header className="app-header" ref={appHeader}>
-        <div className="header-title"><div className="brand-lockup" aria-label={t("Jerrivell PDF")}><img className="brand-icon" src={brandIcon} alt=""/><div className="wordmark">Jerrivell<span>PDF</span></div></div><div className="header-divider"/><div className="document-title-group"><h1 title={title || t("你的 PDF 工作台")}>{title || t("你的 PDF 工作台")}</h1><div className="document-subtitle">{pages.length ? <><span className={dirty ? 'status-dot modified' : 'status-dot'}/>{dirty ? t("有未保存的修改") : projectPath ? t("可编辑项目", "Editable project") : savedPath ? t("副本已保存") : t("原始文档")}<span className="meta-dot">·</span>{t(`${pages.length} 页`, `${pages.length} pages`)}{sources.length > 1 && <><span className="meta-dot">·</span>{t(`${sources.length} 个来源`, `${sources.length} sources`)}</>}</> : <>{t("Jerry 的本地 PDF 工作台")}</>}</div></div></div>
+        <div className="header-title"><div className="brand-lockup" aria-label={t("Jerrivell PDF")}><img className="brand-icon" src={brandIcon} alt=""/><div className="wordmark">Jerrivell<span>PDF</span></div></div><div className="header-divider"/><div className="document-title-group"><h1 title={title || t("你的 PDF 工作台")}>{title || t("你的 PDF 工作台")}</h1><div className="document-subtitle">{pages.length ? <><span className={dirty ? 'status-dot modified' : 'status-dot'}/>{dirty ? t("有未保存的修改") : projectPath ? t("可编辑项目", "Editable project") : savedPath ? t("副本已保存") : t("原始文档")}<span className="meta-dot">·</span>{t(`${pages.length} 页`, `${pages.length} pages`)}{documents.length > 1 && <><span className="meta-dot">·</span>{t(`${documents.length} 个来源`, `${documents.length} sources`)}</>}</> : <>{t("Jerry 的本地 PDF 工作台")}</>}</div></div></div>
         <nav className="floating-navigation" aria-label={t('主导航')}>
           <button className="rail-button rail-open" onClick={() => void chooseFiles()} disabled={!!busy || !status?.engineReady} title={t('打开 PDF · Ctrl+O')}><FolderOpen size={18}/><span>{t('打开')}</span></button>
           <button className={`rail-button ${pages.length && panel === 'pages' && !sidebarCollapsed && !pageToolsOpen ? 'active' : ''}`} aria-pressed={!!pages.length && panel === 'pages' && !sidebarCollapsed && !pageToolsOpen} onClick={() => { setPanel('pages'); setSidebarCollapsed(value => panel === 'pages' ? !value : false); }} disabled={!pages.length} title={t('页面工作台')}><Layers3 size={18}/><span>{t('页面')}</span></button>
@@ -1417,7 +1424,7 @@ ${tab.path}`} disabled={!!busy || tabModalOpen} onClick={() => activateTab(tab.i
         <div className="workspace-toolbar"><div className="toolbar-group history-tools"><button className="icon-button" title={t("撤销 \u00B7 Ctrl+Z")} aria-label={t("撤销")} disabled={!!busy || history.cursor === 0} onClick={undo}><Undo2 size={17}/></button><button className="icon-button" title={t("重做 \u00B7 Ctrl+Shift+Z")} aria-label={t("重做")} disabled={!!busy || history.cursor === history.entries.length - 1} onClick={redo}><Redo2 size={17}/></button><span className="toolbar-divider"/><button className="tool-button" onClick={rotatePages} disabled={!!busy} title={t("顺时针旋转 \u00B7 R")}><RotateCw size={16}/><span>{t("旋转")}</span></button><button className="tool-button danger-tool" onClick={deletePages} disabled={!!busy || affectedIds.size === pages.length} title={t("删除选中页面 \u00B7 Delete")}><Trash2 size={16}/><span>{t("删除")}</span></button></div><div className="toolbar-center">{selection.size > 0 ? <span className="selection-pill">{t(`已选择 ${selection.size} 页`, `${selection.size} pages selected`)}<button onClick={() => setSelection(new Set())} title={t("清除选择")} aria-label={t("清除选择")}><X size={12}/></button></span> : <span className="toolbar-context">{t("页面工作台")}</span>}</div><div className="toolbar-group"><button className={`tool-button ${markOpen ? 'active' : ''}`} aria-pressed={markOpen} disabled={!!busy} onClick={() => { setEditorOpen(false); setTextDrawMode(false); setOriginalOpen(false); setMarkOpen(value => !value); }} title={t('直接在页面上框选高亮、色块或绘制图形', 'Draw highlights, color blocks and shapes directly on the page')}><Highlighter size={16}/><span>{t('标记', 'Mark')}</span></button><button className={`tool-button content-edit-button ${editorOpen ? 'active' : ''}`} disabled={!!busy} aria-pressed={editorOpen} onClick={() => { setOriginalOpen(false); setMarkOpen(false); setEditorOpen(value => !value); }} title={t('添加文字、图片、图章和签名', 'Add text, images, stamps and signatures')}><PenLine size={16}/><span>{t('添加内容', 'Add content')}</span></button><button className={`tool-button ${originalOpen ? 'active' : ''}`} disabled={!!busy} aria-pressed={originalOpen} onClick={() => { setEditorOpen(false); setTextDrawMode(false); setMarkOpen(false); setOriginalOpen(value => !value); }} title={t('编辑 PDF 原有文字与图片对象', 'Edit original PDF text and image objects')}><FileText size={16}/><span>{t('编辑原文', 'Edit original')}</span></button><button className="tool-button" disabled={!!busy} onClick={() => { setEditorOpen(false); setTextDrawMode(false); setMarkOpen(false); setOriginalOpen(true); setLineOpen(true); }} title={t('识别文字行，调整字距与对齐并预览', 'Group text runs, adjust spacing and alignment, and compare')}><FileText size={16}/><span>{t('文字行', 'Text lines')}</span></button><button className="tool-button" disabled={!!busy} onClick={openPrint} title={t("打印 · Ctrl+P", "Print · Ctrl+P")}><Printer size={16}/><span>{t("打印", "Print")}</span></button><button className="tool-button export-button" disabled={!!busy} onClick={() => void exportCurrentPage()} title={t("将当前页面导出为 PNG 图片")}><ImageDown size={16}/><span>{t("导出本页")}</span></button>{warnings.length > 0 && <button className="warning-button" onClick={() => setShowWarnings(true)} title={t("查看文档提示")}><CircleAlert size={15}/><span>{warnings.length}</span></button>}</div></div>
         <div ref={workspaceBody} id="document-workspace" role="tabpanel" aria-labelledby={`document-tab-${activeTabId}`} className={`workspace-body ${(editorOpen || originalOpen) ? 'editor-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
           <aside className="document-panel" id="document-sidebar"><div className="document-panel-heading"><strong>{panel === 'pages' ? t('文档与页面', 'Documents & pages') : t('查找', 'Find')}</strong><span>{t(`${pages.length} 页`, `${pages.length} pages`)}</span><button className="icon-button small" aria-label={t('收起左侧导航', 'Collapse left navigation')} title={t('收起左侧导航', 'Collapse left navigation')} onClick={() => setSidebarCollapsed(true)}><PanelLeftClose size={16}/></button></div>
-            <nav className="workspace-documents" aria-label={t('当前工作区 PDF', 'PDFs in this workspace')}><div className="workspace-documents-heading">{t(`文档 ${documents.length}`, `Documents ${documents.length}`)}</div>{documents.map(document => <button key={document.id} className={currentPage?.documentId === document.id ? 'active' : ''} aria-current={currentPage?.documentId === document.id ? 'true' : undefined} title={document.name} disabled={!!busy} onClick={() => { if (currentPage?.documentId !== document.id) navigateToId(document.firstPageId); }}><FileText size={14}/><span>{document.name}</span><small>{document.pages} {t('页', 'p.')}</small></button>)}</nav>
+            <nav className="workspace-documents" aria-label={t('当前工作区 PDF', 'PDFs in this workspace')}><div className="workspace-documents-heading">{t(`文档 ${documents.length}`, `Documents ${documents.length}`)}</div>{documents.map(document => <button key={document.id} className={currentDocumentId === document.id ? 'active' : ''} aria-current={currentDocumentId === document.id ? 'true' : undefined} title={document.name} disabled={!!busy} onClick={() => { if (currentDocumentId !== document.id) navigateToId(document.firstPageId); }}><FileText size={14}/><span>{document.name}</span><small>{document.pages} {t('页', 'p.')}</small></button>)}</nav>
             {panel === 'pages' ? <><div className="page-panel-tools"><button className="text-button" onClick={() => setSelection(selection.size === pages.length ? new Set() : new Set(pages.map((page) => page.id)))} disabled={!!busy}><CheckCheck size={14}/>{selection.size === pages.length ? t("取消全选") : t("选择全部")}</button><div><button className="icon-button small" onClick={() => movePages(-1)} disabled={!!busy} title={t("前移选中页 \u00B7 Alt+\u2191")} aria-label={t("前移选中页")}><ArrowUp size={14}/></button><button className="icon-button small" onClick={() => movePages(1)} disabled={!!busy} title={t("后移选中页 \u00B7 Alt+\u2193")} aria-label={t("后移选中页")}><ArrowDown size={14}/></button></div></div><div className="page-quick-actions"><button disabled={!!busy} onClick={quickDuplicate} title={t('复制所选页面，保留内容与标记','Duplicate selected pages with content and marks')}><Copy size={14}/>{t('复制页','Duplicate pages')}</button><button disabled={!!busy} onClick={() => void quickBlank()} title={t('在当前页后插入 A4 空白页','Insert an A4 blank page after the current page')}><FilePlus2 size={14}/>{t('空白页','Blank page')}</button></div><div className="page-range-controls">
                 <label htmlFor="page-range">{t('按页码选择', 'Select by page range')}</label>
                 <div className="range-input-row"><input id="page-range" aria-label={t('页码范围', 'Page range')} value={rangeInput} placeholder="1-3,5" onChange={event => setRangeInput(event.target.value)} onKeyDown={event => { if(event.key === 'Enter') { event.preventDefault(); selectRange(); } }} disabled={!!busy}/><button className="range-apply" onClick={selectRange} disabled={!!busy}>{t('选择', 'Select')}</button></div>
@@ -1446,11 +1453,11 @@ ${tab.path}`} disabled={!!busy || tabModalOpen} onClick={() => activateTab(tab.i
                     active={active} fittedPage={value.zoom === 'page'} alternatives={tabs.filter(tab => tab.id !== activeTabId).map(tab => ({ id: tab.id, title: tab.snapshot.title }))}
                     tabId={tabId} disabled={!!busy || tabModalOpen || inlineEditing} activate={() => activateTab(tabId)}
                     fit={() => { const next = value.zoom === 'page' ? 'fit' : 'page'; if (active) setZoom(next); else rememberPeerReader(tabId, { zoom: next }); }} choose={chooseSplitPeer}/>}
-                {active ? <PdfViewer captureView={captureReaderView} viewRestore={viewRestore} pinnedPageId={inlineEditing ? activeId : undefined} pages={pages} zoom={zoom} navigation={navigation} onZoom={setZoom} onSize={setViewerSize} interactionBlocked={!!busy || printOpen || inlineEditing} onActiveChange={id => { if (!busyRef.current) setActiveId(id); }} controls={(page, ready, loading, onPreview) => {
+                {active ? <PdfViewer captureView={captureReaderView} viewRestore={viewRestore} pinnedPageId={inlineEditing ? activeId : undefined} pages={pages} zoom={zoom} navigation={navigation} onZoom={setZoom} onSize={setViewerSize} interactionBlocked={!!busy || tabModalOpen || inlineEditing} onActiveChange={id => { if (!busyRef.current) setActiveId(id); }} controls={(page, ready, loading, onPreview) => {
                 const dimensions = visiblePageSize(page);
                 return <>
                     {ready && <PageSearchHighlight bounds={searchBoundsForPage(searchHighlights, page)} active={page.id === activeId}/>}
-                    {textSelectionActive && ready && <PageTextLayer key={`text-${page.id}`} page={page} disabled={!!busy || loading || printOpen}/>}
+                    {textSelectionActive && ready && !loading && <PageTextLayer key={`text-${page.id}`} page={page} disabled={!!busy || loading || printOpen}/>}
                     {editorOpen && textDrawMode && page.id === activeId && <TextToolLayer key={`text-draw-${page.id}`} source={textToolStyle} pageWidth={dimensions.width} pageHeight={dimensions.height} disabled={!!busy || !ready || loading}
                       onEditingChange={value=>{inlineEditingRef.current=value;setInlineEditing(value);}} onError={message=>notify(message,'error')} onCancel={()=>setTextDrawMode(false)}
                       onCommit={item=>{const target=live.current.pages.find(value=>value.id===page.id);if(!target)return false;const result=updatePageOverlays(page.id,[...(target.overlays??[]),item]);if(result!==false){setTextDrawMode(false);setActiveOverlayId(item.id);}return result;}}/>}
@@ -1500,7 +1507,7 @@ ${tab.path}`} disabled={!!busy || tabModalOpen} onClick={() => activateTab(tab.i
     </form></div>}
     {closeRequest && !exportRequest && !busy && !closingRef.current && <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="close-title"><div className="modal-symbol"><Save size={26}/></div><h2 id="close-title">{closeRequest === 'document' ? t('关闭 PDF 前保存修改？', 'Save changes before closing this PDF?') : t('退出前保存这次修改？', 'Save changes before quitting?')}</h2><p className="modal-description">{closeRequest === 'application' && <strong className="exit-tabs-note">{t(`将逐一检查未保存的选项卡，当前：${title}。`, `Unsaved tabs are checked one by one. Current: ${title}.`)}<br/></strong>}{t('保存项目可保留文字、折点和源 PDF，方便继续编辑；保存 PDF 副本会将新增内容输出为图像。', 'Save a project to retain editable text, path nodes and source PDFs. Saving a PDF copy exports added content as images.')}</p><div className="replace-actions"><button className="button primary" disabled={!!busy} onClick={async () => { const action = closeRequest; if (await saveProject()) { await finishCloseDecision(action); } }}>{t("保存项目后关闭", "Save project and close")}</button><button className="button secondary" onClick={async () => { const action = closeRequest; if (await saveCopy()) { await finishCloseDecision(action); } }} disabled={!!busy}>{closeRequest === 'document' ? t('保存副本并关闭', 'Save copy and close') : t('保存副本并退出', 'Save copy and quit')}</button><button className="button secondary" onClick={() => void finishCloseDecision(closeRequest)} disabled={!!busy}>{closeRequest === 'document' ? t('不保存，关闭 PDF', 'Close PDF without saving') : t('不保存，退出', 'Quit without saving')}</button><button className="text-button" onClick={() => setCloseRequest(null)} disabled={!!busy}>{t('继续编辑', 'Keep editing')}</button></div></div></div>}
     {editorOpen && currentPage && <OverlayEditor fragments={fragments} onFragmentsChange={setFragments} onPlaceFragments={placeFragments} initialTab={contentTab} onTabChange={setContentTab} drawingText={textDrawMode} onDrawText={()=>setTextDrawMode(value=>!value)} onTextStyleChange={setTextToolStyle} onTextEditingChange={inlineEditingChanged} key={currentPage.id} pageWidth={pageDimensions.width} pageHeight={pageDimensions.height} overlays={currentPage.overlays ?? []} selectedId={activeOverlayId} onSelect={setActiveOverlayId} onChange={updateOverlays} disabled={!!busy && !editorBusyRef.current} onError={message => notify(message, 'error')} onClose={() => { if (!busyRef.current) setEditorOpen(false); setTextDrawMode(false); }} onBusyChange={editorBusyChanged}/>}
-    {originalOpen && currentPage && <OriginalContentEditor key={currentPage.id} eraseMode={originalEraseMode} onEraseMode={setOriginalEraseMode} layer={originalLayer} onLayerChange={layer => { setOriginalLayer(layer); setOriginalSelected(''); }} page={pageReference(currentPage)} pageWidth={pageDimensions.width} pageHeight={pageDimensions.height} objects={visibleOriginal?.objects ?? []} contentEdits={currentPage.contentEdits ?? []} selectedId={originalSelected} onSelect={setOriginalSelected} onChange={updateContentEdits} loading={originalLoading} error={originalError} warnings={visibleOriginal?.warnings ?? []} totalObjects={visibleOriginal?.totalObjects ?? 0} truncated={visibleOriginal?.truncated ?? false} inspectionKey={originalPlanKey} onRefresh={() => { originalInspectionRef.current = null; setOriginalRefresh(value => value + 1); }} onClose={() => { if (!busyRef.current) setOriginalOpen(false); }} onBusyChange={originalBusyChanged} onTextEditingChange={inlineEditingChanged} onError={message => notify(message, 'error')} disabled={!!busy && !originalBusyRef.current} onEditLines={() => setLineOpen(true)} onExtractFeature={() => setFeaturePage(currentPage)}/>}
+    {originalOpen && currentPage && <OriginalContentEditor key={currentPage.id} eraseMode={originalEraseMode} onEraseMode={setOriginalEraseMode} layer={originalLayer} onLayerChange={layer => { setOriginalLayer(layer); setOriginalSelected(''); }} page={pageReference(currentPage)} pageWidth={pageDimensions.width} pageHeight={pageDimensions.height} objects={visibleOriginal?.objects ?? []} contentEdits={currentPage.contentEdits ?? []} selectedId={originalSelected} onSelect={setOriginalSelected} onChange={updateContentEdits} loading={originalLoading} error={originalError} warnings={visibleOriginal?.warnings ?? []} totalObjects={visibleOriginal?.totalObjects ?? 0} truncated={visibleOriginal?.truncated ?? false} inspectionKey={originalPlanKey} onRefresh={() => { originalInspectionRef.current = null; setOriginalRefresh(value => value + 1); }} onClose={() => { if (!busyRef.current) setOriginalOpen(false); }} onBusyChange={originalBusyChanged} onTextEditingChange={inlineEditingChanged} onError={message => notify(message, 'error')} disabled={!!busy && !originalBusyRef.current} onEditLines={() => setLineOpen(true)} onExtractFeature={() => setFeaturePage(currentPage)} onEraseRegions={() => setErasePage(currentPage)}/>}
     {pixelEdit && <ImageEditDialog image={pixelEdit.image} title={t('选中标记或图章','Selected mark or stamp')} onApply={applyPixelEdit} onClose={()=>setPixelEdit(null)} onBusyChange={documentToolsBusy}/>}
     {erasePage && <DeferredDialog onCancel={() => setErasePage(null)}><PageEraseDialog page={erasePage} onApply={applyEraseRegions} onClose={() => setErasePage(null)}/></DeferredDialog>}
     {featurePage && <DeferredDialog onCancel={() => setFeaturePage(null)}><PageEraseDialog page={featurePage} onFeature={applyFeature} onClose={() => setFeaturePage(null)}/></DeferredDialog>}

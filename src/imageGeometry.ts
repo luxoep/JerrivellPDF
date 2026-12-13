@@ -5,6 +5,27 @@ export type SelectionShape = 'rectangle' | 'ellipse' | 'polygon' | 'lasso' | 'cu
 export interface EraseStroke { points: ImagePoint[]; width: number; mode?: 'transparent' | 'repair' }
 export const MAX_IMAGE_REGIONS = 16;
 export const selectionRegions = (crop: ImageSelection | null): ImageSelection[] => crop ? crop.regions ?? [crop] : [];
+export type RegionHandle = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+const MIN_REGION = .002;
+
+/** Apply the full gesture delta to a single outline, never its union's box. */
+export function adjustRegion(crop: ImageSelection, index: number, handle: RegionHandle, dx: number, dy: number) {
+  const regions = selectionRegions(crop), region = regions[index];
+  if (!region || !Number.isFinite(dx + dy) || (!dx && !dy)) return crop;
+  let { x, y, width, height } = region;
+  const right = x + width, bottom = y + height;
+  if (handle === 'move') {
+    x = Math.max(0, Math.min(1 - width, x + dx));
+    y = Math.max(0, Math.min(1 - height, y + dy));
+  } else {
+    if (handle.includes('w')) { x = Math.max(0, Math.min(right - MIN_REGION, x + dx)); width = right - x; }
+    if (handle.includes('e')) width = Math.max(MIN_REGION, Math.min(1 - x, width + dx));
+    if (handle.includes('n')) { y = Math.max(0, Math.min(bottom - MIN_REGION, y + dy)); height = bottom - y; }
+    if (handle.includes('s')) height = Math.max(MIN_REGION, Math.min(1 - y, height + dy));
+  }
+  if (x === region.x && y === region.y && width === region.width && height === region.height) return crop;
+  return selectionUnion(regions.map((value, n) => n === index ? transformSelection(value, { x, y, width, height }) : value))!;
+}
 /** A union keeps the source-relative positions, including transparent gaps. */
 export function selectionUnion(input: ImageSelection[]): ImageSelection | null {
   const regions = input.flatMap(selectionRegions);
@@ -52,7 +73,7 @@ export function selectionFromPoints(input: ImagePoint[], shape: SelectionShape):
   if (points.length > 256) points = Array.from({ length: 256 }, (_, i) => points[Math.round(i * (points.length - 1) / 255)]);
   const x = Math.min(...points.map(point => point.x)), y = Math.min(...points.map(point => point.y));
   const width = Math.max(...points.map(point => point.x)) - x, height = Math.max(...points.map(point => point.y)) - y;
-  if (width < .002 || height < .002) return null;
+  if (width < MIN_REGION || height < MIN_REGION) return null;
   return { x, y, width, height, ...(shape === 'ellipse' ? { points: Array.from({ length: 96 }, (_, i) => ({ x: x + width / 2 * (1 + Math.cos(i * Math.PI / 48)), y: y + height / 2 * (1 + Math.sin(i * Math.PI / 48)) })) } : ['polygon', 'lasso', 'curve'].includes(shape) ? { points } : {}) };
 }
 export const outlineString = (points: ImagePoint[], width = 1, height = 1) => points.map(point => `${point.x * width},${point.y * height}`).join(' ');

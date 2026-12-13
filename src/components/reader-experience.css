@@ -44,3 +44,7 @@
 .workspace-toolbar>.toolbar-group{flex-wrap:wrap;gap:5px}
 .editor-open .reader-bottom{flex-wrap:wrap;gap:4px;height:auto;min-height:46px;padding-top:5px;padding-bottom:5px}
 @media(max-width:1120px){.reader-bottom{padding-left:9px;padding-right:9px;gap:6px}.reader-bottom .zoom-controls{gap:1px}.reader-bottom .fit-button{padding-left:4px;padding-right:4px}.reader-bottom .fit-button svg{display:none}.mark-toolbar{gap:5px 8px}.reader-top{padding-left:12px;padding-right:12px;gap:10px}}
+
+.page-refresh-status.error button,.page-placeholder.error button{pointer-events:auto;color:inherit;background:white;border:1px solid currentColor;border-radius:4px;padding:4px 8px;white-space:nowrap}
+.page-refresh-status:not(.error),.busy-pill{animation:show-pending-status .1s ease-out .22s backwards}
+@keyframes show-pending-status{from{opacity:0}to{opacity:1}}

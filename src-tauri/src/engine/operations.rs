@@ -63,14 +63,21 @@ impl<'a> PdfEngine<'a> {
             GeneratePages::EraseRegions { page, regions } => {
                 return self.erase_regions(page, regions)
             }
-            GeneratePages::CutFeature { page, region } => return self.cut_feature(page, region),
+            GeneratePages::CoverRegions { page, regions } => {
+                return self.cover_regions(page, regions, false)
+            }
+            GeneratePages::CutFeature { page, region } => {
+                return self.cover_regions(page, std::slice::from_ref(region), true)
+            }
             _ => {}
         }
         let mut output = self.pdfium.create_new_pdf().map_err(pdf_error)?;
         let name;
         let mut protected = Vec::new();
         match request {
-            GeneratePages::EraseRegions { .. } | GeneratePages::CutFeature { .. } => unreachable!(),
+            GeneratePages::EraseRegions { .. }
+            | GeneratePages::CoverRegions { .. }
+            | GeneratePages::CutFeature { .. } => unreachable!(),
             GeneratePages::Blank {
                 width,
                 height,

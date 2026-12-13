@@ -79,27 +79,34 @@ assert.equal(walk(markUi.owner.tree,node=>node.props['aria-label']==='Crop or er
 
 const erasureCalls=[];
 let finishPreview, rejectApply;
+const view=load('../src/viewerGeometry.ts',()=>{}),raster=load('../src/previewRaster.ts',()=>{});
+const eraseBackend={isDesktop:()=>true,pageReference:page=>page,errorMessage:error=>error.message,renderPage:(page,width)=>new Promise(resolve=>{
+  erasureCalls.push({command:'render',page,width});finishPreview=resolve;
+})};
+const tool=load('../src/components/PageToolPreview.tsx',name=>({
+  react,'react/jsx-runtime':jsx,'lucide-react':icons,'../i18n':i18n,'../backend':eraseBackend,
+  '../viewerGeometry':view,'../previewRaster':raster,'./MarkLayer':{},'./PreviewZoom':{},
+})[name],{window:edge,Image:class{async decode(){}}});
 const pageEraser=load('../src/components/PageEraseDialog.tsx',name=>({
   react,'react/jsx-runtime':jsx,'lucide-react':icons,'../i18n':i18n,'../imageGeometry':geometry,
   './RegionSelection':region,'./image-workbench.css':{},
-  '../backend':{errorMessage:error=>error.message,renderPage:(page,width)=>new Promise(resolve=>{
-    erasureCalls.push({command:'render',page,width});finishPreview=resolve;
-  })},
+  '../backend':eraseBackend,'../viewerGeometry':view,'../previewRaster':raster,'./PageToolPreview':tool,
 })[name]);
 let closeCount=0;
-const page={id:'workspace-page',documentId:'source-document',pageIndex:2,rotation:90};
+const page={id:'workspace-page',documentId:'source-document',pageIndex:2,rotation:90,width:600,height:800,
+  overlays:[{id:'keep-me'}],decorations:[{id:'keep-me-too'}]};
 const pageEditor=harness(pageEraser.PageEraseDialog,{
-  page,onClose:()=>closeCount++,onApply:regions=>{
-    erasureCalls.push({command:'apply',regions:plain(regions)});
+  page,onClose:()=>closeCount++,onApply:(regions,cover)=>{
+    erasureCalls.push({command:'apply',regions:plain(regions),cover});
     if (erasureCalls.filter(call=>call.command==='apply').length===1) return new Promise((_,reject)=>{rejectApply=reject;});
     return Promise.resolve();
   },
 });
-pageEditor.render();
+pageEditor.render();runTimers();
 assert.equal(pageEditor.button('Erase selected regions').props.disabled,true);
 assert.equal(erasureCalls.length,1);
-assert.equal(erasureCalls[0].page,page);
-assert.equal(erasureCalls[0].width,1800);
+assert.deepEqual(plain(erasureCalls[0].page),{...page,overlays:[],decorations:[]});
+assert.equal(erasureCalls[0].width,1000);
 finishPreview({width:200,height:200,dataUrl:'source-page'});
 await new Promise(resolve=>setImmediate(resolve));
 
@@ -124,6 +131,8 @@ assert.equal(erasureCalls.length,1,'Dragging a selection never re-renders the pa
 regionCanvas.props.onPointerUp(pointer(80,100));
 walk(pageEditor.render(),node=>node.type==='select')[0].props.onChange({target:{value:'polygon'}});
 for(const [x,y] of [[120,110],[160,110],[155,160]])eraserSurface().props.onPointerDown(pointer(x,y));
+pageEditor.render();
+assert.equal(pageEditor.button('Erase selected regions').props.disabled,true,'Do not apply previous regions while a polygon remains open');
 const drawEscape=keyEvent('Escape');selectionTree().props.onKeyDown(drawEscape);
 assert.ok(drawEscape.prevented&&drawEscape.stopped,'Escape cancels the open polygon without closing the dialog');
 assert.equal(closeCount,0);
@@ -143,6 +152,7 @@ const applyErase=pageEditor.button('Erase selected regions');
 assert.equal(applyErase.props.disabled,false);
 applyErase.props.onClick();applyErase.props.onClick();pageEditor.render();
 assert.deepEqual(erasureCalls.map(call=>call.command),['render','apply'],'Apply submits once and does not request another preview');
+assert.equal(erasureCalls[1].cover,false,'The existing image-only operation remains the default');
 assert.deepEqual(erasureCalls[1].regions.slice(0,2).map(points=>points.length),[4,3]);
 assert.ok(erasureCalls[1].regions[2].length > 8, 'A closed freeform spline contributes its interpolated outline');
 assert.deepEqual(erasureCalls[1].regions[0][0],{x:.1,y:.2});
@@ -158,8 +168,76 @@ pageEditor.button('Erase selected regions').props.onClick();
 await new Promise(resolve=>setImmediate(resolve));pageEditor.render();
 assert.deepEqual(erasureCalls[2].regions,erasureCalls[1].regions);
 assert.equal(walk(pageEditor.owner.tree,node=>node.props.role==='alert').length,0);
+
+// Adjust a non-final region without affecting the other shapes or the workspace history.
+const displayed=()=>{selectionTree();return plain(selectionRegions(pageSelectionProps.crop));};
+const beforeAdjust=displayed();
+const handle=(index,kind)=>({dataset:{regionIndex:String(index),regionHandle:kind}});
+const dragHandle=(index,kind,dx,dy,cancel=false)=>{
+  const node=eraserSurface();
+  node.props.onPointerDown({...pointer(20,40),target:handle(index,kind)});
+  node.props.onPointerMove(pointer(20+dx,40+dy));
+  if(cancel) node.props.onPointerCancel(pointer(20+dx,40+dy));
+  else node.props.onPointerUp(pointer(20+dx,40+dy));
+};
+dragHandle(0,'move',20,-80,true);
+assert.deepEqual(displayed(),beforeAdjust);
+dragHandle(0,'move',20,-80);
+assert.equal(displayed()[0].x,.2);assert.equal(displayed()[0].y,0);
+assert.deepEqual(displayed().slice(1),beforeAdjust.slice(1));
+dragHandle(1,'se',100,100);
+const adjusted=displayed();
+assert.equal(adjusted[1].width,1-adjusted[1].x);
+assert.equal(adjusted[1].height,1-adjusted[1].y);
+assert.equal(adjusted[1].points.length,3);
+assert.equal(adjusted[1].points[1].x,1);
+assert.equal(adjusted[1].points[2].y,1);
+selectionTree().props.onKeyDown({...keyEvent('ArrowLeft'),target:surface});
+assert.equal(displayed()[1].x,adjusted[1].x-1/800,'Nudges use visible page points on a rotated sheet');
+selectionTree().props.onKeyDown({...keyEvent('Delete'),target:surface});
+assert.equal(displayed().length,2);
+pageEditor.owner.tree.props.onKeyDown({...keyEvent('z'),ctrlKey:true});
+assert.equal(displayed().length,3);
+pageEditor.owner.tree.props.onKeyDown({...keyEvent('y'),ctrlKey:true});
+assert.equal(displayed().length,2);
+pageSelection.button('Clear regions').props.onClick();
+assert.equal(displayed().length,0);
+pageSelection.button('Undo').props.onClick();
+const finalSetup=displayed();
+assert.equal(finalSetup.length,2);
+assert.equal(selectionFrames.size,0,'No queued pointer work may outlive commit or cancel');
+
+// White coverage is explicit and can be toggled for inspection without an IPC round-trip.
+walk(pageEditor.render(),node=>node.props.type==='radio')[1].props.onChange();
+assert.deepEqual(displayed(),finalSetup);
+assert.match(label(pageEditor.owner.tree),/Do not use for redaction/);
+const activeOutlines=()=>walk(selectionTree(),node=>'data-region-outline' in node.props);
+assert.ok(activeOutlines().every(node=>node.props.fill==='#fff'&&node.props.strokeWidth===1&&node.props.vectorEffect==='non-scaling-stroke'));
+walk(pageEditor.render(),node=>node.props.type==='checkbox')[0].props.onChange({target:{checked:false}});
+assert.ok(activeOutlines().every(node=>node.props.fill!=='#fff'));
+assert.equal(erasureCalls.length,3);
+pageEditor.button('Cover selected regions').props.onClick();
+await new Promise(resolve=>setImmediate(resolve));pageEditor.render();
+assert.equal(erasureCalls[3].cover,true);
+assert.equal(erasureCalls[3].regions.length,2);
+
+// A resolution upgrade replaces pixels, keeping dimensions, selection and the zoom controller.
+const zoomNode=()=>walk(selectionTree(),node=>node.type==='PreviewZoom')[0];
+zoomNode().props.onPaperWidth(1600,1);selectionTree();
+zoomNode().props.onPaperWidth(2700,1);selectionTree();runTimers();
+assert.equal(erasureCalls.length,5);
+assert.equal(erasureCalls[4].width,2816);
+assert.equal(pageSelectionProps.image.dataUrl,'source-page');
+finishPreview({width:2816,height:2112,dataUrl:'sharp'});
+await new Promise(resolve=>setImmediate(resolve));
+assert.deepEqual(displayed(),finalSetup);
+assert.equal(pageSelectionProps.image.dataUrl,'sharp');
+assert.equal(zoomNode().props.width,800);assert.equal(zoomNode().props.height,600);
+zoomNode().props.onPaperWidth(500,1);selectionTree();runTimers();
+assert.equal(erasureCalls.length,5,'Reusing the sharp raster avoids another native render');
 pageEditor.owner.tree.props.onKeyDown(keyEvent('Escape'));
 assert.equal(closeCount,1);
 pageSelection.cleanup();pageEditor.cleanup();markUi.cleanup();
 console.log('PASS: region unions, pointer frames, native debounce, stale preview rejection and sharp image pixels outside the repair stroke');
 console.log('PASS: page eraser entry; zoomable preview; rectangle, polygon and explicitly closed curve payloads; no native traffic while drawing; Escape, double-apply guard and retry');
+console.log('PASS: page-local move, resize, nudge, removal, undo/redo, explicit white cover, hidden workspace marks and stable zoom upgrades');

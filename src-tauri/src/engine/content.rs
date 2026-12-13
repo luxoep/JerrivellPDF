@@ -309,7 +309,13 @@ fn fingerprint(index: u32, object: &PdfPageObject<'_>, text: &str) -> Result<Str
 // when another object is nearby. Only characters owned by this object and
 // actually present in the PDF belong in its editable source text.
 fn object_text(page: &PdfPage<'_>, object: &PdfPageTextObject<'_>) -> Result<String, String> {
-    let page_text = page.text().map_err(pdf_error)?;
+    text_from_snapshot(&page.text().map_err(pdf_error)?, object)
+}
+
+fn text_from_snapshot(
+    page_text: &PdfPageText<'_>,
+    object: &PdfPageTextObject<'_>,
+) -> Result<String, String> {
     let chars = page_text.chars_for_object(object).map_err(pdf_error)?;
     let mut result = String::new();
     for character in chars.iter() {
@@ -329,6 +335,7 @@ fn inspect_object(
     object: &PdfPageObject<'_>,
     space: PageSpace,
     page: &PdfPage<'_>,
+    page_text: Option<&PdfPageText<'_>>,
 ) -> Result<ContentObject, String> {
     let bounds = space.bounds(object).unwrap_or(ContentBounds {
         x: 0.0,
@@ -342,7 +349,10 @@ fn inspect_object(
     let mut fill_color = None;
     let mut reason = None;
     let kind = if let Some(text_object) = object.as_text_object() {
-        let value = object_text(page, text_object)?;
+        let value = match page_text {
+            Some(snapshot) => text_from_snapshot(snapshot, text_object)?,
+            None => object_text(page, text_object)?,
+        };
         family = Some(text_object.font().name());
         font_size = Some(text_object.unscaled_font_size().value);
         fill_color = text_object.fill_color().ok().map(color_string);
@@ -428,13 +438,16 @@ fn inspect_object(
     })
 }
 
-fn validate_page_text_budget(page: &PdfPage<'_>) -> Result<(), String> {
-    if page.text().map_err(pdf_error)?.len() > MAX_PAGE_TEXT {
+// PDFium builds a complete text page even for a single text run. Share it
+// during a read-only pass only. Drop it before changing any native object.
+fn inspection_text<'a>(page: &'a PdfPage<'_>) -> Result<PdfPageText<'a>, String> {
+    let text = page.text().map_err(pdf_error)?;
+    if text.len() > MAX_PAGE_TEXT {
         Err(invalid(
             "此页文字量超过原文检查预算，请先拆分文档或使用其他编辑方式。",
         ))
     } else {
-        Ok(())
+        Ok(text)
     }
 }
 
@@ -1352,43 +1365,59 @@ impl<'a> PdfEngine<'a> {
     pub fn inspect_page_content(&self, reference: &PageRef) -> Result<PageContent, String> {
         let mut output = self.copied_content_page(reference)?;
         let mut page = output.pages().get(0).map_err(pdf_error)?;
-        validate_page_text_budget(&page)?;
+        let snapshot = inspection_text(&page)?;
         let space = PageSpace::new(&page)?;
         let total = page.objects().len() as usize;
         let mut objects = Vec::with_capacity(total.min(MAX_CONTENT_OBJECTS));
         for index in 0..total.min(MAX_CONTENT_OBJECTS) {
             let object = page.objects().get(index as usize).map_err(pdf_error)?;
-            objects.push(inspect_object(index as u32, &object, space, &page)?);
+            objects.push(inspect_object(
+                index as u32,
+                &object,
+                space,
+                &page,
+                Some(&snapshot),
+            )?);
         }
-        let mut fonts = ContentFontCache::default();
-        self.apply_content_edits(&mut output, &mut page, reference, &mut fonts)?;
-        // Removals shift native indices. Exposed identities always retain their
-        // original source index; deleted objects stay listed for restoration.
-        let removed: HashSet<_> = reference
-            .content_edits
-            .iter()
-            .filter(|edit| edit.deleted == Some(true))
-            .map(|edit| edit.object_index)
-            .collect();
-        let mut current_index = 0_usize;
-        for original in &mut objects {
-            if removed.contains(&original.object_index) {
-                original.deleted = true;
-                continue;
+        drop(snapshot);
+        if !reference.content_edits.is_empty() {
+            let mut fonts = ContentFontCache::default();
+            self.apply_content_edits(&mut output, &mut page, reference, &mut fonts)?;
+            let snapshot = inspection_text(&page)?;
+            // Removals shift native indices. Exposed identities always retain their
+            // original source index; deleted objects stay listed for restoration.
+            let removed: HashSet<_> = reference
+                .content_edits
+                .iter()
+                .filter(|edit| edit.deleted == Some(true))
+                .map(|edit| edit.object_index)
+                .collect();
+            let mut current_index = 0_usize;
+            for original in &mut objects {
+                if removed.contains(&original.object_index) {
+                    original.deleted = true;
+                    continue;
+                }
+                let object = page.objects().get(current_index).map_err(pdf_error)?;
+                let current = inspect_object(
+                    original.object_index,
+                    &object,
+                    space,
+                    &page,
+                    Some(&snapshot),
+                )?;
+                original.bounds = current.bounds;
+                original.text = current.text;
+                original.font_family = current.font_family;
+                original.font_size = current.font_size;
+                original.fill_color = current.fill_color;
+                original.bold = current.bold;
+                original.italic = current.italic;
+                original.opacity = current.opacity;
+                original.text_angle = current.text_angle;
+                original.rendered_font_size = current.rendered_font_size;
+                current_index += 1;
             }
-            let object = page.objects().get(current_index).map_err(pdf_error)?;
-            let current = inspect_object(original.object_index, &object, space, &page)?;
-            original.bounds = current.bounds;
-            original.text = current.text;
-            original.font_family = current.font_family;
-            original.font_size = current.font_size;
-            original.fill_color = current.fill_color;
-            original.bold = current.bold;
-            original.italic = current.italic;
-            original.opacity = current.opacity;
-            original.text_angle = current.text_angle;
-            original.rendered_font_size = current.rendered_font_size;
-            current_index += 1;
         }
         let mut warnings = Vec::new();
         if total > MAX_CONTENT_OBJECTS {
@@ -1434,7 +1463,7 @@ impl<'a> PdfEngine<'a> {
             if object.as_image_object().is_none() {
                 return Err(invalid("只有图片对象可使用像素橡皮擦。"));
             }
-            let info = inspect_object(object_index, &object, PageSpace::new(&page)?, &page)?;
+            let info = inspect_object(object_index, &object, PageSpace::new(&page)?, &page, None)?;
             if !info.editable || info.fingerprint != fingerprint {
                 return Err(invalid("所选图片已变化或不支持像素编辑，请重新选择。"));
             }
@@ -1542,7 +1571,7 @@ impl<'a> PdfEngine<'a> {
             return Err(invalid("每页最多修改 128 个原内容对象。"));
         }
         page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
-        validate_page_text_budget(page)?;
+        let snapshot = inspection_text(page)?;
         let count = page.objects().len() as usize;
         let space = PageSpace::new(page)?;
         let mut seen = HashSet::new();
@@ -1559,7 +1588,8 @@ impl<'a> PdfEngine<'a> {
                 .objects()
                 .get(edit.object_index as usize)
                 .map_err(pdf_error)?;
-            let original = inspect_object(edit.object_index, &object, space, page)?;
+            let original =
+                inspect_object(edit.object_index, &object, space, page, Some(&snapshot))?;
             if original.fingerprint != edit.fingerprint || !original.editable {
                 return Err(invalid("来源对象已变化或不支持编辑，请重新选择对象。"));
             }
@@ -1619,6 +1649,7 @@ impl<'a> PdfEngine<'a> {
                 }
             }
         }
+        drop(snapshot);
         let mut edits: Vec<_> = reference.content_edits.iter().collect();
         edits.sort_by_key(|edit| std::cmp::Reverse(edit.object_index));
         for edit in edits {

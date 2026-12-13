@@ -11,13 +11,22 @@ spec=importlib.util.spec_from_file_location('reader_harness',ROOT/'tests/reader-
 reader=importlib.util.module_from_spec(spec);spec.loader.exec_module(reader)
 HARNESS=reader.HARNESS.replace('width:600,height:800,rotation:0', 'width:stats.mixed&&index===1?2400:600,height:stats.mixed&&index===1?3200:800,rotation:0').replace('commands:[],encodes:0','commands:[],calls:[],blockRaster:false,blockedCount:0,inFlight:0,encodes:0')
 HARNESS=HARNESS.replace('stats.commands.push(command);','stats.commands.push(command);stats.calls.push({command,args:JSON.parse(JSON.stringify(args??{})),at:performance.now()});')
-HARNESS=HARNESS.replace("if(command==='render_page_layers')return{background:image,foreground:[]};", """if(command==='render_page_layers'){
+HARNESS=HARNESS.replace("if(command==='render_page_layers')return{background:image,foreground:[]};", """if(command==='generate_pages'){
+ stats.operation=args.request;
+ c.fillStyle='white';c.fillRect(0,0,600,800);c.fillStyle='blue';c.fillRect(10,10,20,20);
+ stats.after=canvas.toDataURL();
+ return{id:'generated-1',path:'memory://generated-1/cover.pdf',fileName:'cover.pdf',fileSize:100,
+   pageCount:1,warnings:[],pages:[{index:0,width:600,height:800,rotation:0}]};
+ }
+ if(command==='render_page_layers'){
+ stats.before=image.dataUrl;
+ const dataUrl=args.page.documentId==='generated-1'?(args.targetWidth<=154?stats.after+'#thumb':stats.after):image.dataUrl;
  stats.inFlight++;
  if(stats.blockRaster&&args.targetWidth>768){stats.blockedCount++;await new Promise(resolve=>(window.qualityWaiters??=[]).push(resolve));}
  stats.inFlight--;
  // Deliberately reuse a small synthetic PNG; these tests prove request geometry,
  // not bitmap sharpness. Native Rust tests verify real 3600/4800px PNGs and line detail.
- return{background:{...image,width:args.targetWidth,height:Math.round(args.targetWidth*800/600)},foreground:[]};}
+ return{background:{...image,dataUrl,width:args.targetWidth,height:Math.round(args.targetWidth*800/600)},foreground:[]};}
  if(command==='inspect_page_content')return{objects:[],totalObjects:0,truncated:false,warnings:[]};""")
 HARNESS=HARNESS.replace("if(command==='render_page')return image;", """if(command==='render_page'){
  if(stats.blockTool){await new Promise(resolve=>(window.qualityWaiters??=[]).push(resolve));}
@@ -25,7 +34,7 @@ HARNESS=HARNESS.replace("if(command==='render_page')return image;", """if(comman
 """)
 HARNESS=HARNESS.replace("createRoot(document.getElementById('root')).render(<App/>);", "window.releaseQualityRaster=()=>{stats.blockRaster=false;stats.blockTool=false;for(const resolve of window.qualityWaiters??[])resolve();window.qualityWaiters=[];};createRoot(document.getElementById('root')).render(<App/>);")
 HTML=reader.HTML.replace('reader-writing-harness.tsx','reader-quality-harness.tsx')
-SOURCES=['src/components/PdfViewer.tsx','src/viewerGeometry.ts','src/usePageLayers.ts','src/backend.ts','src/components/LivePageImage.tsx','src/components/PageToolPreview.tsx','src/components/PreviewZoom.tsx','src/previewZoom.ts','src/previewRaster.ts','src/components/PrintDialog.tsx','src/printing.ts','src/ui-polish.css','tests/reader-quality-browser.py']
+SOURCES=['src/App.tsx','src/components/PageEraseDialog.tsx','src/components/RegionSelection.tsx','src/components/PdfViewer.tsx','src/viewerGeometry.ts','src/usePageLayers.ts','src/backend.ts','src/components/LivePageImage.tsx','src/components/PageToolPreview.tsx','src/components/PreviewZoom.tsx','src/previewZoom.ts','src/previewRaster.ts','src/components/PrintDialog.tsx','src/printing.ts','src/ui-polish.css','tests/reader-quality-browser.py']
 
 def calls(page):return page.evaluate('stats.calls.filter(item=>item.command==="render_page_layers")')
 def first_page_calls(page):return [c for c in calls(page) if c['args']['page']['pageIndex']==0 and c['args']['targetWidth']>154]
@@ -63,6 +72,79 @@ def crop_zoom(page):
     assert tool_calls()==upgraded and canvas.is_visible(), 'Reset must reuse the higher-resolution raster'
     return {'fitSourceWidth':initial[-1],'zoomSourceWidth':upgraded[-1], 'zoomCanvas':[w,h],
         'oneUpgrade':True,'visibleDuringUpgrade':True,'readyDuringUpgrade':True,'reuseOnReset':True}
+
+def edit_swap(page,url):
+    """Hold the new full raster while a different thumbnail is available."""
+    reader.fresh(page,url)
+    page.get_by_role('button',name='Edit original',exact=True).click()
+    page.locator('.original-editor').get_by_role('button',name='Erase page regions').click()
+    dialog=page.get_by_role('dialog',name='Erase page regions')
+    dialog.get_by_role('radio',name=re.compile('White cover')).check()
+    paper=dialog.locator('.region-selection-surface')
+    paper.wait_for();pause(page)
+    box=paper.bounding_box()
+    def drag(x,y,dx,dy):
+        page.mouse.move(x,y);page.mouse.down()
+        page.mouse.move(x+dx,y+dy,steps=6);page.mouse.up()
+    x=box['x']+.1*box['width'];y=box['y']+.1*box['height']
+    drag(x,y,80,60)
+    grips=dialog.locator('.region-grips')
+    assert grips.locator('i').count()==8
+    drag(x+30,y+30,15,20)
+    b=grips.bounding_box()
+    assert abs(b['x']-x-15)<2 and abs(b['y']-y-20)<2, b
+    drag(b['x']+b['width'],b['y']+b['height'],18,15)
+    assert abs(grips.bounding_box()['width']-98)<2
+    page.keyboard.down('Shift')
+    drag(x+55,y+55,65,48)
+    page.keyboard.up('Shift')
+    regions=dialog.locator('polygon[data-region-outline]')
+    assert regions.count()==2
+    page.keyboard.press('Delete');assert regions.count()==1
+    page.keyboard.press('Control+z');assert regions.count()==2
+    page.keyboard.press('Control+y');assert regions.count()==1
+    page.keyboard.press('Control+z');assert regions.count()==2
+    page.keyboard.down('Control');page.mouse.wheel(0,-260);page.keyboard.up('Control')
+    page.wait_for_function("document.querySelector('.preview-zoom-reset').innerText!=='100%'")
+    assert regions.count()==2
+    page.evaluate("""() => {
+      stats.blockRaster=true; stats.frames=[];
+      window.sample=()=>{
+        const root=document.querySelector('.continuous-page[data-reader-page="1"]');
+        const img=root?.querySelector('[data-pdf-background]');
+        const src=img?.getAttribute('href');
+        let ok=!!img && img.getBoundingClientRect().width>0 && !root.querySelector('.page-placeholder');
+        for(let el=img;el;el=el.parentElement){
+          const style=getComputedStyle(el);
+          if(style.visibility==='hidden'||Number(style.opacity)!==1)ok=false;
+        }
+        stats.frames.push(!ok?'blank':src===stats.before?'old':src===stats.after?'new':'unexpected');
+        window.frameId=requestAnimationFrame(window.sample);
+      };
+      window.sample();
+    }""")
+    dialog.get_by_role('button',name='Cover selected regions').click()
+    dialog.wait_for(state='hidden')
+    page.wait_for_function('stats.blockedCount>0')
+    pause(page)
+    assert page.evaluate("stats.operation.kind==='coverRegions' && stats.operation.regions.length===2")
+    held=page.evaluate('stats.frames.slice()')
+    assert len(held)>1 and set(held)=={'old'},held
+    page.evaluate('releaseQualityRaster()')
+    page.wait_for_function("stats.frames.includes('new')")
+    pause(page)
+    swaps=page.evaluate("""() => {cancelAnimationFrame(frameId);return stats.frames.filter((e,i,a)=>e!==a[i-1])}""")
+    assert swaps==['old','new'], swaps
+    def check_group():
+        assert page.locator('.workspace-documents button').count()==1
+        assert page.locator('.workspace-documents button[aria-current="true"]').count()==1
+        assert 'sources' not in page.locator('.document-subtitle').inner_text()
+    check_group()
+    for key,state in [('Control+z','before'),('Control+Shift+z','after')]:
+        page.keyboard.press(key)
+        page.wait_for_function("""key=>document.querySelector('.continuous-page[data-reader-page="1"] [data-pdf-background]')?.getAttribute('href')===stats[key]""",arg=state)
+        check_group()
+    return {'heldFrames':len(held),'frameSequence':swaps,'resizeMoveNestedRegions':True,'undoRedo':True}
 
 def run(page,url,dpr,out):
     reader.fresh(page,url);pause(page)
@@ -129,7 +211,8 @@ def run(page,url,dpr,out):
         second=page.locator('.continuous-page[data-reader-page="2"]').bounding_box()['width'];assert abs(second-mixed_zoom)<.1 and mixed_zoom>mixed_fit*2
         page.locator('.zoom-label').click();pause(page);assert abs(page.locator('.continuous-page[data-reader-page="2"]').bounding_box()['width']-mixed_fit)<.1
         mixed_result={'smallPaperPt':600,'largePaperPt':2400,'fittedCss':mixed_fit,'zoomedCssBoth':second,'fitResetAcrossSizes':True}
-    return {'mixedPaper':mixed_result,'dpr':dpr,'fitCssWidth':fit_width,'fitRequestedPixels':fit_target,'densityHonored':True,'css100':css_100,'overscanWidth':overscan[0]['args']['targetWidth'],'foregroundBeforePrefetch':True,'css400':css_100*4,'zoomRequestedPixels':zoomed,'singleUpgradeForWheelBurst':True,'oldRasterVisibleDuringUpgrade':True,'idleRequestsStable':True,'zoomOutReusesHigherRaster':True,'panelPdfAncestorsStationary':True,'cropPreview':crop_result,'printDpiChoices':['auto',150,300,600],'printSideChoices':side_choices,'printOptionsReusePreview':True,'noPhysicalPrintJob':True}
+    swap=edit_swap(page,url)
+    return {'editSwap':swap,'mixedPaper':mixed_result,'dpr':dpr,'fitCssWidth':fit_width,'fitRequestedPixels':fit_target,'densityHonored':True,'css100':css_100,'overscanWidth':overscan[0]['args']['targetWidth'],'foregroundBeforePrefetch':True,'css400':css_100*4,'zoomRequestedPixels':zoomed,'singleUpgradeForWheelBurst':True,'oldRasterVisibleDuringUpgrade':True,'idleRequestsStable':True,'zoomOutReusesHigherRaster':True,'panelPdfAncestorsStationary':True,'cropPreview':crop_result,'printDpiChoices':['auto',150,300,600],'printSideChoices':side_choices,'printOptionsReusePreview':True,'noPhysicalPrintJob':True}
 
 def main():
     out=ROOT/f'test-results/{VERSION}';out.mkdir(parents=True,exist_ok=True);(out/'reader-quality-harness.tsx').write_text(HARNESS,encoding='utf-8');(out/'reader-quality-harness.html').write_text(HTML,encoding='utf-8')

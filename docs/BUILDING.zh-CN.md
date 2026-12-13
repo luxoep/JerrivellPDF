@@ -19,12 +19,12 @@
 
 ## 准备源码和依赖
 
-需要构建公开发行版的源码时，克隆后切换到 `v0.16.1`。日常开发使用默认检出的分支。
+需要构建公开发行版的源码时，克隆后切换到 `v0.16.3`。日常开发使用默认检出的分支。
 
 ```powershell
 git clone https://github.com/luxoep/JerrivellPDF.git
 Set-Location JerrivellPDF
-# 可选：git switch --detach v0.16.1
+# 可选：git switch --detach v0.16.3
 npm.cmd ci
 npm.cmd run setup:pdfium
 cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml
@@ -87,7 +87,7 @@ python scripts/package-copyleft-sources.py --download-missing
 
 ## 测试范围与排错
 
-标准原生联动不提交实体打印任务。单独检查打印光栅化时，可运行 `node tests/native-printing.mjs --raster-only`。`tests/` 中的部分浏览器交互和独立 PDF 检查需要在开发机上另备 Python、浏览器、pypdf、Pillow 或 Poppler。发布标签对应的检查记录见[发布验证](VALIDATION.zh-CN.md)。
+标准原生联动不提交实体打印任务。单独检查打印光栅化时，可运行 `node tests/native-printing.mjs --raster-only`。`tests/` 中的部分浏览器交互和独立 PDF 检查需要在开发机上另备 Python、浏览器、pypdf、Pillow 或 Poppler。发布标签对应的检查记录见[发布验证](EDITING-0.16.3.md#验证)。
 
 | 现象 | 检查项 |
 | --- | --- |

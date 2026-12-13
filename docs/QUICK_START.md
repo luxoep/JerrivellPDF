@@ -3,11 +3,11 @@
 
 [简体中文](QUICK_START.zh-CN.md) · [Home](../README.md)
 
-For Jerrivell PDF 0.16.2 on Windows x64. Document work runs locally after installation.
+For Jerrivell PDF 0.16.3 on Windows x64. Document work runs locally after installation.
 
 ## Install or upgrade
 
-1. Download the Windows x64 installer from GitHub and compare its SHA-256 with `SHA256SUMS.txt` in the installer directory. [0.16.2 stable installer](../installers/) · [Tagged releases](https://github.com/luxoep/JerrivellPDF/releases)
+1. Download the Windows x64 installer from GitHub and compare its SHA-256 with `SHA256SUMS.txt` in the installer directory. [0.16.3 stable installer](../installers/) · [Tagged releases](https://github.com/luxoep/JerrivellPDF/releases)
 2. Install the x64 Microsoft Edge WebView2 Evergreen Runtime separately if needed. For an offline PC, get Microsoft's standalone installer before transferring it to that PC. [WebView2 download](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
 3. Run the Jerrivell PDF installer and open **Jerrivell PDF** from the Start menu. Use the full installer on a new PC so it receives the matching PDFium runtime and license files.
 
@@ -38,7 +38,7 @@ Save projects manually. Automatic recovery is a planned improvement. [Roadmap](R
 - Use **Edit original** or **Text lines** for supported text and objects already in the PDF. What can be adjusted depends on the original document's fonts and internal structure.
 - In **Add content → Sign**, draw, type your name or import a signature image. Save a template in the local library if you want to reuse it. On placement, the mark shows the device date, time and UTC offset. This is the time recorded by the device clock. Certificate-based signing is a separate workflow.
 - Use **Edit original → Extract or cut feature** to outline a fragment. Choose **Freeform curve (close manually)** and click **Close curve** when ready. **Copy as fragment** keeps the source visible. **Cut as fragment** covers the original location with a white fill. Move the fragment, resize it, rotate it in 90° steps or recolor it. The paper and ink inside the outline stay opaque.
-- Use **Mark → Erase page regions** to clip the visible portions of images and supported nested content. Use the image eraser for repairs to a single image. Both region erasing and cutting can leave underlying source data in the exported PDF. Treat the exported PDF as containing that data when sharing it.
+- Use **Edit original** or **Mark → Erase page regions**. Choose **Clip images** to keep independent text and lines, or **White cover** to hide base content on white paper. Drag the selection or its handles before applying. For repairs inside a single image, use its pixel eraser. Underlying data can be recovered after clipping, covering or cutting. [Selection shortcuts and limits](EDITING-0.16.3.md)
 
 ## Compare drawings and resume review
 
@@ -59,4 +59,4 @@ Open **Print** to preview the result and choose pages, paper, orientation, copie
 | Development preview can only show the layout | Use the Windows desktop app for PDF operations, or run the Tauri app when developing. |
 | The drawing comparison shows too many changes | Verify page pairs, scale mode, orientation and alignment. Check DPI and pixel tolerance before rerunning. |
 
-[Build from source](BUILDING.md) · [Release validation](VALIDATION.md) · [Release history](RELEASES.md)
+[Build from source](BUILDING.md) · [Release validation](EDITING-0.16.3.md#validation) · [Release history](RELEASES.md)

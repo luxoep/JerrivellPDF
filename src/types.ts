@@ -73,6 +73,9 @@ export interface DocumentInfo {
 }
 
 export interface WorkspacePage extends PageRef {
+  /** Original position for navigation when the backing PDF is regenerated. */
+  sourceDocumentId?: string;
+  sourcePageIndex?: number;
   id: string;
   width: number;
   height: number;

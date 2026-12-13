@@ -170,6 +170,11 @@ handleHost.tree.props.ref.current = { getBoundingClientRect: () => ({ width: 100
 const pointerTarget = { focus() {}, setPointerCapture() {}, hasPointerCapture() { return true; }, releasePointerCapture() {} };
 const pointer = (x, y) => ({ button: 0, pointerId: 7, clientX: x, clientY: y, currentTarget: pointerTarget, preventDefault() {}, stopPropagation() {} });
 handle = walk(handleHost.tree, node => node.props.role === 'button')[0];
+handle.props.onPointerDown(pointer(100, 200)); renderHandles();
+assert.equal(walk(handleHost.tree,node=>node.type==='OriginalObjectPreview')[0].props.visible,false,
+  'Selection must not briefly paint the lower resolution drag preview');
+handle.props.onPointerMove(pointer(101, 201)); handle.props.onPointerUp(pointer(101, 201)); renderHandles();
+assert.equal(handleChanges.length, beforeUnsupported, 'Subpixel pointer jitter does not create a move');
 handle.props.onPointerDown(pointer(100, 200)); handle.props.onPointerMove(pointer(200, 300));
 handleProps.inspectionKey = 'new-inspection'; renderHandles();
 handle.props.onPointerUp(pointer(200, 300));

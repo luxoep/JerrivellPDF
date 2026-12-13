@@ -9,6 +9,10 @@ function readLanguage(): Language {
 let activeLanguage: Language = readLanguage();
 
 const english: Record<string, string> = {
+  '白底覆盖仅遮挡原文，内容仍可搜索或恢复，不能用于保密脱敏。': 'White cover hides original content visually. It remains searchable or recoverable. Do not use for redaction.',
+  '选区内没有可擦除的图片或嵌套内容。可改用白底覆盖，或在编辑原文中删除对象。': 'No supported image or nested content here. Try White cover or remove objects in Edit original.',
+  '选区过小，请扩大选区。': 'Enlarge the selection and try again.',
+  '请提供 1～16 个闭合选区。': 'Select 1 to 16 closed regions.',
   'PDF 文档': 'PDF documents', '取消打开': 'Cancel opening', '这份文档已加密': 'This document is encrypted',
   '输入打开密码，继续处理': 'Enter the opening password to continue with', '文档密码': 'Document password',
   '取消': 'Cancel', '打开文档': 'Open document', '请在 Jerrivell PDF 桌面应用中打开文档。': 'Open documents in the Jerrivell PDF desktop app.',

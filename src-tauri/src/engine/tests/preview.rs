@@ -177,14 +177,7 @@ fn native_reader_layers_preserve_transparency_order_rotation_and_crop() {
     assert_eq!(fs::read(source_path).unwrap(), original);
 }
 
-#[test]
-fn original_highlight_does_not_hide_black_text_in_reader_layers() {
-    let _serial = NATIVE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    let pdfium = native_pdfium();
-    let mut engine = PdfEngine::new(pdfium);
-    let mut document = lopdf::Document::load_mem(&fixture("HIGHLIGHT TEXT", 300, 150, 0)).unwrap();
+fn add_highlight(document: &mut lopdf::Document) {
     let form = lopdf::Stream::new(
         lopdf::dictionary! {
             "Type"=>"XObject", "Subtype"=>"Form", "BBox"=>vec![0.into(),0.into(),230.into(),28.into()],
@@ -202,6 +195,17 @@ fn original_highlight_does_not_hide_black_text_in_reader_layers() {
         .get_dictionary_mut((3, 0))
         .unwrap()
         .set("Annots", vec![lopdf::Object::Reference(annotation)]);
+}
+
+#[test]
+fn original_highlight_does_not_hide_black_text_in_reader_layers() {
+    let _serial = NATIVE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let pdfium = native_pdfium();
+    let mut engine = PdfEngine::new(pdfium);
+    let mut document = lopdf::Document::load_mem(&fixture("HIGHLIGHT TEXT", 300, 150, 0)).unwrap();
+    add_highlight(&mut document);
     let mut bytes = Vec::new();
     document.save_to(&mut bytes).unwrap();
     let source = engine.add_generated_source(bytes, "highlight.pdf").unwrap();
@@ -245,6 +249,100 @@ fn original_highlight_does_not_hide_black_text_in_reader_layers() {
         retained as f32 / black as f32 > 0.95,
         "Existing highlight must retain text: {retained}/{black}"
     );
+}
+
+#[test]
+fn object_drag_reuses_one_page_preserving_paint_order_annotations_and_watermarks() {
+    let _serial = NATIVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut engine = PdfEngine::new(native_pdfium());
+    let mut pdf = lopdf::Document::load_mem(&fixture("MOVE", 300, 150, 0)).unwrap();
+    pdf.objects.insert(
+        (5, 0),
+        lopdf::Object::Stream(lopdf::Stream::new(
+            lopdf::dictionary! {},
+            b"q 1 0 0 rg 10 10 20 20 re f Q\nBT /F1 18 Tf 24 48 Td (MOVE) Tj ET\nq 0 0 1 rg 240 90 20 20 re f Q".to_vec(),
+        )),
+    );
+    add_highlight(&mut pdf);
+    let appearance = pdf.add_object(lopdf::Stream::new(
+        lopdf::dictionary! {
+            "Type"=>"XObject", "Subtype"=>"Form", "BBox"=>vec![0.into(),0.into(),20.into(),20.into()],
+            "Resources"=>lopdf::dictionary!{}
+        },
+        b"q 0 1 0 rg 0 0 20 20 re f Q".to_vec(),
+    ));
+    let square = pdf.add_object(lopdf::dictionary! {
+        "Type"=>"Annot", "Subtype"=>"Square","Rect"=>vec![110.into(),10.into(),130.into(),30.into()],
+        "F"=>4, "AP"=>lopdf::dictionary!{"N"=>appearance}
+    });
+    pdf.get_dictionary_mut((3, 0))
+        .unwrap()
+        .get_mut(b"Annots")
+        .unwrap()
+        .as_array_mut()
+        .unwrap()
+        .push(square.into());
+    let mut bytes = Vec::new();
+    pdf.save_to(&mut bytes).unwrap();
+    let source = engine.add_generated_source(bytes, "drag.pdf").unwrap();
+    let mut plan = PageRef {
+        document_id: source.id,
+        page_index: 0,
+        rotation: 0,
+        overlays: vec![],
+        content_edits: vec![],
+        decorations: vec![PageDecoration {
+            id: "wm".into(),
+            kind: "watermark".into(),
+            text: "TOP".into(),
+            font_family: None,
+            font_size: 20.0,
+            color: "#DC1050".into(),
+            opacity: 0.4,
+            angle: -20.0,
+            x: 0.5,
+            y: 0.5,
+            alignment: "center".into(),
+        }],
+    };
+    for rotation in [0, 90] {
+        plan.rotation = rotation;
+        let inspection = engine.inspect_page_content(&plan).unwrap();
+        let pivot = &inspection.objects[1];
+        assert_eq!(pivot.text.as_deref(), Some("MOVE"));
+        let reference = engine.render_page_layers(&plan, 300).unwrap();
+        let drag = engine
+            .render_object_layers(&plan, pivot.object_index, &pivot.fingerprint, 300)
+            .unwrap();
+        let mut combined = rendered(&drag.lower);
+        let moving = rendered(&drag.moving);
+        let upper = rendered(&drag.upper);
+        assert!(combined.pixels().any(|p| p.0 == [255, 0, 0, 255]));
+        assert!(moving.pixels().any(|p| p.0 == [0, 0, 0, 255]));
+        assert!(upper.pixels().any(|p| p.0 == [0, 0, 255, 255]));
+        over(&mut combined, &moving, false);
+        over(&mut combined, &upper, false);
+        assert!(combined == rendered(&reference.background));
+        assert_eq!(
+            drag.foreground
+                .iter()
+                .map(|layer| layer.blend_mode)
+                .collect::<Vec<_>>(),
+            [
+                OverlayBlendMode::Normal,
+                OverlayBlendMode::Multiply,
+                OverlayBlendMode::Normal
+            ]
+        );
+        assert_eq!(drag.foreground.len(), reference.foreground.len());
+        for (drag_layer, reader_layer) in drag.foreground.iter().zip(&reference.foreground) {
+            let pixels = rendered(&drag_layer.image);
+            assert!(pixels.pixels().any(|p| p.0[3] > 0));
+            assert!(pixels == rendered(&reader_layer.image));
+        }
+        let after = engine.render_page_layers(&plan, 300).unwrap();
+        assert!(after.background.data_url == reference.background.data_url);
+    }
 }
 
 #[test]

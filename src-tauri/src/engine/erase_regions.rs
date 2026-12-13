@@ -108,7 +108,7 @@ fn normalized_feature(region: &[ImagePoint]) -> Result<(Vec<Point>, [f64; 4]), S
         .collect::<Vec<_>>();
     let [l, b, r, t] = bounds(&outline);
     if r - l < 0.001 || t - b < 0.001 {
-        return Err("选区过小，无法制作片段。".into());
+        return Err("选区过小，请扩大选区。".into());
     }
     Ok((outline, [l, b, r, t]))
 }
@@ -298,7 +298,7 @@ fn erase_content(
         return Err("页面图形状态不配对，无法局部擦除。".into());
     }
     if changed == 0 {
-        return Err("选区内没有可以局部擦除的图片或嵌套内容。文字和线条可用对象编辑。".into());
+        return Err("选区内没有可擦除的图片或嵌套内容。可改用白底覆盖，或在编辑原文中删除对象。".into());
     }
     let encoded = Content { operations: output }.encode().map_err(pdf_error)?;
     if encoded.len() > CONTENT_LIMIT {
@@ -365,12 +365,21 @@ impl<'a> PdfEngine<'a> {
         Ok(info)
     }
 
-    pub(super) fn cut_feature(
+    // Both tools append vector paper fills to an isolated page copy. Never
+    // rasterize the rest of the page or merge workspace overlays into it.
+    pub(super) fn cover_regions(
         &mut self,
         reference: &PageRef,
-        region: &[ImagePoint],
+        regions: &[Vec<ImagePoint>],
+        feature_cut: bool,
     ) -> Result<DocumentInfo, String> {
-        let (outline, _) = normalized_feature(region)?;
+        if regions.is_empty() || regions.len() > 16 {
+            return Err("请提供 1～16 个闭合选区。".into());
+        }
+        let outlines = regions
+            .iter()
+            .map(|region| normalized_feature(region).map(|(path, _)| path))
+            .collect::<Result<Vec<_>, _>>()?;
         let copy_allowed = self.source(reference)?.copy_allowed;
         let mut base = reference.clone();
         base.overlays.clear();
@@ -379,8 +388,12 @@ impl<'a> PdfEngine<'a> {
         let space = page_space(&source.pages().get(0).map_err(pdf_error)?)?;
         let mut operations = vec![Operation::new("q", vec![])];
         operations.push(Operation::new("g", vec![Object::Integer(1)]));
-        add_path(&mut operations, &outline, space)?;
-        operations.extend([Operation::new("f*", vec![]), Operation::new("Q", vec![])]);
+        for outline in outlines {
+            // Fill separately so intersections remain white, even for overlapping lassos.
+            add_path(&mut operations, &outline, space)?;
+            operations.push(Operation::new("f*", vec![]));
+        }
+        operations.push(Operation::new("Q", vec![]));
         let cover = Content { operations }.encode().map_err(pdf_error)?;
         let bytes = self.document_bytes(&source, MAX_FILE_BYTES as usize)?;
         drop(source);
@@ -410,9 +423,16 @@ impl<'a> PdfEngine<'a> {
             limit: MAX_FILE_BYTES as usize,
         };
         document.save_to(&mut buffer).map_err(pdf_error)?;
-        let mut info = self.add_generated_source(buffer.bytes, "剪切页面.pdf")?;
-        self.sources.get_mut(&info.id).unwrap().copy_allowed = copy_allowed;
-        info.warnings = vec!["特征剪切以白色纸底覆盖原位置；源对象可能仍保存在 PDF 中。".into()];
+        let name = if feature_cut {
+            "剪切页面.pdf"
+        } else {
+            "白底覆盖.pdf"
+        };
+        let mut info = self.add_generated_source(buffer.bytes, name)?;
+        if let Some(source) = self.sources.get_mut(&info.id) {
+            source.copy_allowed = copy_allowed;
+        }
+        info.warnings = vec!["白底覆盖仅遮挡原文，内容仍可搜索或恢复，不能用于保密脱敏。".into()];
         Ok(info)
     }
 

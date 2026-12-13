@@ -412,6 +412,8 @@ console.log('Project App workflow: inline-draft guards; inactive-tab staged roll
   const after = clone(ui.pages());
   assert.equal(after[0].id, before[0].id, 'Replacing the native backing keeps the workspace page identity');
   assert.equal(after[0].documentId, 'erased-page-source');
+  assert.equal(after[0].sourceDocumentId, before[0].documentId);
+  assert.equal(after[0].sourcePageIndex, before[0].pageIndex);
   assert.deepEqual(after[0].overlays, before[0].overlays, 'Added text remains separately editable');
   assert.equal(ui.isDirty(), true);
   ui.button('撤销').props.onClick(); await ui.settle();
