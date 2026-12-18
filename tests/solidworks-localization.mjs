@@ -30,6 +30,22 @@ for (const code of ['ARCHIVE_TIMEOUT', 'ARCHIVE_CONNECTION', 'WINDOW_TIMEOUT', '
   assert.doesNotMatch(cadErrorText(message, 'zh-CN'), /权限|private/);
 }
 
+const mismatch = 'PDM_COPY_SIZE: [V15] [900/28] private path';
+assert.match(cadErrorText(mismatch, 'en-US'), /^V15 · Expected 900 bytes, received 28 bytes\./);
+assert.match(cadErrorText(mismatch, 'zh-CN'), /^V15 · 归档 900 字节，实际 28 字节。/);
+assert.doesNotMatch(cadErrorText('PDM_COPY_SIZE: [V15] [900/private] private', 'zh-CN'), /private|900/);
+for (const language of ['en-US', 'zh-CN']) {
+  const errors = ['MISSING', 'EMPTY', 'SIZE', 'METADATA', 'BUSY', 'ACCESS', 'IO', 'WRITE',
+    'CHANGED', 'READONLY', 'UNSAFE', 'UNSTABLE'].map(code =>
+    cadErrorText('PDM_COPY_' + code + ': [V17] private detail', language));
+  assert.equal(new Set(errors).size, errors.length);
+  for (const message of errors) {
+    assert.match(message, /^V17 · /);
+    assert.doesNotMatch(message, /private/);
+    assert.equal(/\p{Script=Han}/u.test(message), language === 'zh-CN');
+  }
+}
+
 const executable = process.argv[2];
 if (executable) {
   const app = spawn(resolve(executable), [], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });

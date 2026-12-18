@@ -1,3 +1,4 @@
+a7c0fbfb365a57b8d099aeb20e92fc66acc780cf314a920f9779e499c7b8d4b8  Jerrivell PDF_0.16.2A7_x64-setup.exe
 a103cd377f5f23e067dd28683cd5df65e5ce78c1ae430f74300eff542172e7ef  Jerrivell PDF_0.16.2A6_x64-setup.exe
 58f0371b6af8f097f7be2c45022a2c69731e1a88aa2b2dd89832095e7c9da5e9  Jerrivell PDF_0.16.2A5_x64-setup.exe
 0b27e930a534d6ae735616d7eaab37bc82513cba09c8f0c9b2f7846238a218ff  Jerrivell PDF_0.16.2A4_x64-setup.exe

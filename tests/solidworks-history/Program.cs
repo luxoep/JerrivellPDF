@@ -3,6 +3,8 @@ using ConversionMaster.Core;
 using ConversionMaster.SolidWorks;
 using System.Text.Json;
 
+if (OperatingSystem.IsWindows()) ArchiveCopyTests.Run();
+
 var baseline = Snapshot([
     Dimension("DIM:diameter", ".340 +.001/-.002", .10),
     Dimension("DIM:obsolete", ".125", .30),

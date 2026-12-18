@@ -6,24 +6,22 @@ using ConversionMaster.Core;
 namespace ConversionMaster.SolidWorks;
 
 internal sealed class PdmHistoryException(string code, string detail, Exception? inner = null,
-    int? version = null, int? nativeCode = null)
-    : InvalidOperationException(Prefix(code, version, nativeCode) + detail, inner)
+    int? version = null, int? nativeCode = null, (long Expected, long Actual)? sizes = null)
+    : InvalidOperationException(Prefix(code, version, nativeCode, sizes) + detail, inner)
 {
     public string Code { get; } = code;
-    public string MessagePrefix => Prefix(Code, version, nativeCode);
+    public string MessagePrefix => Prefix(Code, version, nativeCode, sizes);
 
-    private static string Prefix(string code, int? version, int? nativeCode)
+    private static string Prefix(string code, int? version, int? nativeCode, (long Expected, long Actual)? sizes)
     {
         var label = version is int number ? "V" + number.ToString(CultureInfo.InvariantCulture) : "";
         if (nativeCode is int error) label += (label.Length > 0 ? " · " : "") + $"0x{error:X8}";
-        return label.Length > 0 ? $"{code}: [{label}] " : $"{code}: ";
+        var prefix = label.Length > 0 ? $"{code}: [{label}] " : $"{code}: ";
+        return sizes is { } pair ? prefix + FormattableString.Invariant($"[{pair.Expected}/{pair.Actual}] ") : prefix;
     }
 
     public static PdmHistoryException ClientUnavailable(Exception? inner = null) =>
         new("PDM_CLIENT_UNAVAILABLE", "找不到可用的 SOLIDWORKS PDM Professional 客户端 API。", inner);
-
-    public static PdmHistoryException InvalidCopy(int version) =>
-        new("PDM_INVALID_COPY", "PDM 返回的副本未通过完整性或只读检查。请重新取档。", version: version);
 
     // EdmResultErrorCodes_e values from the PDM client SDK. A readable history
     // alone says nothing about permissions, connectivity or the result of a get.

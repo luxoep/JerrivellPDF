@@ -46,9 +46,9 @@ public sealed class VerificationService : IDisposable
             using var staged = PdmHistory.Stage(path, drawingToken, baselineVersion, targetVersion, progress, cancellationToken);
 
             progress?.Report(new OperationProgress("读取历史基准工程图", 32));
-            var (baseline, _, baselineHash) = ReadHistory(staged.BaselinePath, cancellationToken);
+            var (baseline, _, baselineHash) = ReadHistory(staged.Baseline, cancellationToken);
             progress?.Report(new OperationProgress("读取历史目标工程图", 62));
-            var (target, solidWorksVersion, targetHash) = ReadHistory(staged.TargetPath, cancellationToken, collectGeometry: true);
+            var (target, solidWorksVersion, targetHash) = ReadHistory(staged.Target, cancellationToken, collectGeometry: true);
 
             progress?.Report(new OperationProgress("匹配已保存的图纸标注", 86));
             var originalPath = Path.GetFullPath(path);
@@ -80,23 +80,28 @@ public sealed class VerificationService : IDisposable
             destination = NativePdfExporter.RequireDestination(destination);
             progress?.Report(new OperationProgress("从 PDM 重新读取目标工程图", 5));
             using var staged = PdmHistory.StageTarget(originalPath, drawingToken, history.TargetVersion, progress, cancellationToken);
-            var targetPath = DrawingPath(staged.TargetPath);
+            var targetPath = DrawingPath(staged.Target.Path);
             var stamp = SourceStamp.Read(targetPath);
-            if (DrawingHistoryPdf.HashDrawing(targetPath) != history.TargetHash)
+            var digest = DrawingHistoryPdf.HashDrawing(targetPath);
+            staged.Target.Verify(digest);
+            if (digest != history.TargetHash)
                 throw ChangedHistoryInput();
             cancellationToken.ThrowIfCancellationRequested();
             return NativePdfExporter.ExportHistory(history, target with { Path = targetPath, Stamp = stamp },
                 destination, content, progress, cancellationToken, english);
         }, cancellationToken);
 
-    private static (DrawingSnapshot, string, string) ReadHistory(string path, CancellationToken cancellationToken,
+    private static (DrawingSnapshot, string, string) ReadHistory(PdmArchiveCopy copy, CancellationToken cancellationToken,
         bool collectGeometry = false)
     {
-        path = DrawingPath(path);
+        var path = DrawingPath(copy.Path);
         string digest = DrawingHistoryPdf.HashDrawing(path);
+        copy.Verify(digest);
         cancellationToken.ThrowIfCancellationRequested();
         var (snapshot, version) = Read(path, collectGeometry, null, cancellationToken, compareHistory: true);
-        if (digest != DrawingHistoryPdf.HashDrawing(path)) throw ChangedHistoryInput();
+        var after = DrawingHistoryPdf.HashDrawing(path);
+        copy.Verify(after);
+        if (digest != after) throw ChangedHistoryInput();
         return (snapshot, version, digest);
     }
 
@@ -127,42 +132,4 @@ public sealed class VerificationService : IDisposable
     }
 
     public void Dispose() => _worker.Dispose();
-}
-
-internal static class LocalDrawing
-{
-    // These Windows file attributes indicate that opening can recall file content.
-    private const FileAttributes RecallOnOpen = (FileAttributes)0x00040000;
-    private const FileAttributes RecallOnDataAccess = (FileAttributes)0x00400000;
-
-    public static void RequireAvailable(string path)
-    {
-        var root = Path.GetPathRoot(path);
-        if (root is not { Length: 3 } || root[1] != ':' || path[root.Length..].Contains(':') ||
-            new DriveInfo(root).DriveType != DriveType.Fixed)
-            throw new InvalidOperationException("请选择本机固定磁盘上的工程图或 PDF 文件。");
-        foreach (var variable in new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" })
-        {
-            var folder = System.Environment.GetEnvironmentVariable(variable);
-            if (string.IsNullOrWhiteSpace(folder)) continue;
-            var sync = Path.TrimEndingDirectorySeparator(folder);
-            if (path.Equals(sync, StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith(sync + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("请选择同步目录以外的本机工程图或 PDF 文件。");
-        }
-        const FileAttributes unavailable = FileAttributes.Offline | FileAttributes.ReparsePoint | RecallOnOpen | RecallOnDataAccess;
-        var current = root;
-        foreach (var part in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-        {
-            current = Path.Combine(current, part);
-            if ((File.GetAttributes(current) & unavailable) != 0)
-                throw new InvalidOperationException($"《{Path.GetFileName(path)}》尚未存储在本机，或其路径经过链接。");
-        }
-    }
-
-    public static bool ExistsLocally(string path)
-    {
-        try { RequireAvailable(path); return true; }
-        catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException) { return false; }
-    }
 }

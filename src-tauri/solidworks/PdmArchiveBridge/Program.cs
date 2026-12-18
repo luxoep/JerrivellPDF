@@ -17,7 +17,6 @@ internal static class Program
     private const int ArchiveUnavailable = 4;
     private const int IdentityChanged = 5;
     private const int LocalIo = 6;
-    private const int InvalidCopy = 7;
     private const int SessionExpired = 8;
     private const string InteropName = "EPDM.Interop.epdm";
 
@@ -108,7 +107,10 @@ internal static class Program
 
         var versions = (IEdmEnumeratorVersion5)file;
         int result = CopyVersion(versions, scratch, baseline);
-        return result == 0 && target > 0 ? CopyVersion(versions, scratch, target) : result;
+        if (result != 0 || target <= 0) return result;
+        // Do not infer the active version from a transient file attribute.
+        Console.Error.WriteLine("PDM_TARGET");
+        return CopyVersion(versions, scratch, target);
     }
 
     private static int CopyVersion(IEdmEnumeratorVersion5 versions, string scratch, int number)
@@ -122,9 +124,9 @@ internal static class Program
         object targetFolder = scratch + Path.DirectorySeparatorChar;
         const int flags = (int)(EdmGetFlag.EdmGet_MakeReadOnly | EdmGetFlag.EdmGet_DisableRefresh);
         version.GetFileCopy(0, ref targetFolder, flags, name);
-        var copy = new FileInfo(destination);
-        return copy.Exists && copy.Length > 0 && copy.IsReadOnly &&
-            (copy.Attributes & FileAttributes.ReparsePoint) == 0 ? 0 : InvalidCopy;
+        // The worker checks the exact destination against the pinned metadata
+        // after this process exits, including on clients that return writable files.
+        return 0;
     }
 
     private static bool Positive(string value, out int number)

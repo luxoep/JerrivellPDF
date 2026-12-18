@@ -39,6 +39,19 @@ const pdmErrors = new Map<string, [string, string]>([
   ['PDM_WINDOW_TIMEOUT', ['取档超时时 PDM 窗口仍未关闭，请在 PDM 客户端检查提示后重试。', 'A PDM window was still open when retrieval timed out. Check the client message and try again.']],
   ['PDM_CLIENT_CANCELLED', ['PDM 客户端已取消操作。', 'The PDM client cancelled the operation.']],
   ['PDM_CLIENT_ERROR', ['PDM 客户端操作失败，请查看客户端提示并记录错误码。', 'PDM reported an error. Check the client message and record the error code.']],
+  ['PDM_COPY_METADATA', ['归档大小无效。请刷新历史，仍失败时请管理员检查版本记录。', 'The archived size is invalid. Refresh history or ask the administrator to check this version.']],
+  ['PDM_COPY_MISSING', ['PDM 未生成图纸副本。请检查客户端提示并重新取档。', 'PDM did not create the drawing copy. Check the client message and retrieve it again.']],
+  ['PDM_COPY_EMPTY', ['PDM 返回了空文件。请重新取档，若重复出现请检查归档。', 'PDM returned an empty file. Retrieve it again and check the archive if this persists.']],
+  ['PDM_COPY_SIZE', ['副本大小与归档记录不符，已停止读取。请重新取档。', 'The copy size differs from the archive record. Reading stopped. Retrieve the version again.']],
+  ['PDM_COPY_UNSTABLE', ['副本仍在写入或变化。请稍后重试。', 'The copy is still being written or changing. Try again shortly.']],
+  ['PDM_COPY_ACCESS', ['本机拒绝访问取档副本。请检查临时目录的访问权限。', 'Access to the local copy was denied. Check the temporary folder permissions.']],
+  ['PDM_COPY_BUSY', ['其他程序正在占用取档副本。请稍后重试。', 'Another program is using the copy. Try again shortly.']],
+  ['PDM_COPY_IO', ['读取本机取档副本失败。请检查临时目录和磁盘状态。', 'Could not read the local copy. Check the temporary folder and disk.']],
+  ['PDM_COPY_UNSAFE', ['取档位置含链接、离线文件或异常路径。请使用本机非同步临时目录。', 'The copy has a linked, offline or unsupported path. Use a local temporary folder outside synced storage.']],
+  ['PDM_COPY_WRITE', ['无法创建独立校审副本。请检查本机临时目录的写入权限和磁盘空间。', 'Could not create the review copy. Check write access to the temporary folder and free disk space.']],
+  ['PDM_COPY_READONLY', ['无法保持校审副本只读。请检查本机临时目录的文件属性设置。', 'Could not keep the review copy read-only. Check file attribute settings in the temporary folder.']],
+  ['PDM_COPY_CHANGED', ['取档副本的 SHA-256 校验不一致，已停止读取。请重新取档。', 'The copy failed SHA-256 verification. Reading stopped. Retrieve the version again.']],
+  ['PDM_BRIDGE_OUTDATED', ['取档组件版本不匹配。请使用完整安装包重新安装。', 'The archive helper is out of date. Reinstall using the complete installer.']],
   ['PDM_INVALID_COPY', ['PDM 返回的副本未通过完整性或只读检查，请重新取档。', 'The PDM copy failed the size or read-only check. Retrieve it again.']],
   ['PDM_DRAFT_UNAVAILABLE', ['无法读取本地已保存草稿。请确认图纸由你签出并已保存在本机。', 'The saved local draft is unavailable. Check that you have the drawing checked out and saved on this computer.']],
   ['PDM_CHANGED_DURING_READ', ['读取期间图纸版本发生变化。请刷新历史并重新对比。', 'The drawing version changed during reading. Refresh the history and compare again.']],
@@ -53,9 +66,15 @@ export function cadErrorText(error: unknown, language: 'en-US' | 'zh-CN'): strin
   const pdmCode = /^PDM_[A-Z_]+\b/u.exec(text)?.[0];
   const pdmMessage = pdmCode ? pdmErrors.get(pdmCode) : undefined;
   if (pdmMessage) {
-    // Only carry the worker's version and HRESULT across language switches.
+    // Only copy structured numeric fields, never private client messages or paths.
     const label = /^PDM_[A-Z_]+: \[(V[1-9]\d{0,9}(?: · 0x[\dA-F]{8})?|0x[\dA-F]{8})\] /u.exec(text)?.[1];
-    return (label ? label + ' · ' : '') + pdmMessage[language === 'en-US' ? 1 : 0];
+    const sizes = pdmCode === 'PDM_COPY_SIZE'
+      ? /^PDM_COPY_SIZE: \[V[1-9]\d{0,9}\] \[(\d{1,19})\/(\d{1,19})\] /u.exec(text) : null;
+    const english = language === 'en-US';
+    const detail = !sizes ? '' : english
+      ? `Expected ${sizes[1]} bytes, received ${sizes[2]} bytes. `
+      : `归档 ${sizes[1]} 字节，实际 ${sizes[2]} 字节。`;
+    return (label ? label + ' · ' : '') + detail + pdmMessage[english ? 1 : 0];
   }
   if (language === 'zh-CN') return text || '无法完成图纸校审操作。';
   const known = englishErrors.get(text);

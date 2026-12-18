@@ -10,5 +10,7 @@
     <Compile Include="../../src-tauri/solidworks/Core/DrawingHistoryComparison.cs" />
     <Compile Include="../../src-tauri/solidworks/Core/DrawingHistoryPdf.cs" />
     <Compile Include="../../src-tauri/solidworks/Native/PdmArchiveMonitor.cs" />
+    <Compile Include="../../src-tauri/solidworks/Native/LocalDrawing.cs" />
+    <Compile Include="../../src-tauri/solidworks/Native/PdmArchiveCopy.cs" />
   </ItemGroup>
 </Project>

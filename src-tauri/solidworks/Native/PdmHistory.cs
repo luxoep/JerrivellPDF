@@ -17,20 +17,20 @@ internal sealed record PdmVersionInfo(int Number, DateTime? CheckedInAt, string?
 internal sealed record PdmHistoryResult(string VaultName, string FileName, string DrawingToken, int CurrentVersion, int? LocalVersion,
     bool LocalVersionObsolete, bool CheckedOut, bool CanUseLocalDraft, IReadOnlyList<PdmVersionInfo> Versions);
 
-internal sealed class PdmStagedComparison(PdmScratch scratch, PdmHistoryResult history, int baselineVersion, int? targetVersion)
+internal sealed class PdmStagedComparison(PdmScratch scratch, PdmHistoryResult history, PdmArchiveCopy baseline, PdmArchiveCopy target)
     : IDisposable
 {
     public PdmHistoryResult History { get; } = history;
-    public int BaselineVersion { get; } = baselineVersion;
-    public int? TargetVersion { get; } = targetVersion;
-    public string BaselinePath { get; } = scratch.OwnDrawing(baselineVersion);
-    public string TargetPath { get; } = scratch.OwnDrawing(targetVersion);
+    public PdmArchiveCopy Baseline { get; } = baseline;
+    public PdmArchiveCopy Target { get; } = target;
+    public int BaselineVersion => Baseline.Version!.Value;
+    public int? TargetVersion => Target.Version;
     public void Dispose() => scratch.Dispose();
 }
 
-internal sealed class PdmStagedTarget(PdmScratch scratch, int? targetVersion) : IDisposable
+internal sealed class PdmStagedTarget(PdmScratch scratch, PdmArchiveCopy target) : IDisposable
 {
-    public string TargetPath { get; } = scratch.OwnDrawing(targetVersion);
+    public PdmArchiveCopy Target { get; } = target;
     public void Dispose() => scratch.Dispose();
 }
 
@@ -53,6 +53,15 @@ internal sealed class PdmScratch(string folder) : IDisposable
             throw new PdmHistoryException("PDM_LOCAL_IO", "取档目录中存在未预期的文件。");
     }
 
+    public FileStream CreateSnapshot(int version)
+    {
+        LocalDrawing.RequireAvailable(Folder);
+        var path = Path.Combine(Folder, $"{Path.GetFileName(Folder)}-review-v{version}.SLDDRW");
+        var stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        _drawings.Add(path);
+        return stream;
+    }
+
     private IEnumerable<FileInfo> Transfers() => new DirectoryInfo(Folder).EnumerateFiles("*.tmp")
         .Where(item => PdmArchiveMonitor.IsTransferFile(item.Name) &&
             (item.Attributes & FileAttributes.ReparsePoint) == 0);
@@ -62,6 +71,14 @@ internal sealed class PdmScratch(string folder) : IDisposable
         LocalDrawing.RequireAvailable(Folder);
         try { return Transfers().Sum(item => item.Length); }
         catch (FileNotFoundException) { return 0; } // Renamed by PDM while sampling.
+    }
+
+    public void CleanAfterFailure(Exception error)
+    {
+        // A locked or unsafe file can also prevent cleanup. Preserve the original
+        // per-version diagnostic instead of replacing it with a generic I/O error.
+        try { Dispose(); }
+        catch (PdmHistoryException cleanup) { error.Data["PdmCleanup"] = cleanup.Code; }
     }
 
     public void Dispose()
@@ -178,25 +195,24 @@ internal static class PdmHistory
             if (target is null && !history.CanUseLocalDraft) throw DraftUnavailable();
 
             var scratch = client.CreateScratch();
-            var staged = new PdmStagedComparison(scratch, history, baseline, target);
             try
             {
                 var baselinePin = client.ReadPin(baseline);
                 var targetPin = target is int archived ? client.ReadPin(archived) : null;
-                client.CopyArchived(scratch, (staged.BaselinePath, baselinePin),
-                    targetPin is null ? null : (staged.TargetPath, targetPin), progress, cancellationToken);
-                if (targetPin is null) client.CopyDraft(staged.TargetPath, cancellationToken);
+                var (first, second) = client.CopyArchived(scratch, (scratch.OwnDrawing(baseline), baselinePin),
+                    targetPin is null ? null : (scratch.OwnDrawing(target), targetPin), progress, cancellationToken);
+                if (targetPin is null) second = client.CopyDraft(scratch.OwnDrawing(null), cancellationToken);
 
                 client.VerifyIdentity();
                 client.VerifyPin(baselinePin);
                 if (targetPin is not null) client.VerifyPin(targetPin);
                 scratch.VerifyDrawings();
                 cancellationToken.ThrowIfCancellationRequested();
-                return staged;
+                return new PdmStagedComparison(scratch, history, first, second!);
             }
-            catch
+            catch (Exception error)
             {
-                staged.Dispose();
+                scratch.CleanAfterFailure(error);
                 throw;
             }
         }
@@ -209,27 +225,28 @@ internal static class PdmHistory
             if (!string.Equals(client._drawingToken, drawingToken, StringComparison.Ordinal)) throw Changed();
             var pin = target is int number ? client.ReadPin(number) : null;
             var scratch = client.CreateScratch();
-            var staged = new PdmStagedTarget(scratch, target);
             try
             {
+                var destination = scratch.OwnDrawing(target);
+                PdmArchiveCopy copy;
                 if (pin is null)
                 {
-                    client.CopyDraft(staged.TargetPath, cancellationToken);
+                    copy = client.CopyDraft(destination, cancellationToken);
                     client.VerifyIdentity();
                 }
                 else
                 {
-                    client.CopyArchived(scratch, (staged.TargetPath, pin), null, progress, cancellationToken);
+                    copy = client.CopyArchived(scratch, (destination, pin), null, progress, cancellationToken).First;
                     client.VerifyIdentity();
                     client.VerifyPin(pin);
                 }
                 scratch.VerifyDrawings();
                 cancellationToken.ThrowIfCancellationRequested();
-                return staged;
+                return new PdmStagedTarget(scratch, copy);
             }
-            catch
+            catch (Exception error)
             {
-                staged.Dispose();
+                scratch.CleanAfterFailure(error);
                 throw;
             }
         }
@@ -383,7 +400,7 @@ internal static class PdmHistory
             finally { Release(version); }
         }
 
-        private void CopyArchived(PdmScratch scratch, (string Path, ArchivePin Pin) first,
+        private (PdmArchiveCopy First, PdmArchiveCopy? Second) CopyArchived(PdmScratch scratch, (string Path, ArchivePin Pin) first,
             (string Path, ArchivePin Pin)? second, IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -394,6 +411,7 @@ internal static class PdmHistory
             {
                 CreateNoWindow = true,
                 UseShellExecute = false,
+                RedirectStandardError = true,
                 WorkingDirectory = AppContext.BaseDirectory,
             };
             foreach (var argument in new[]
@@ -410,15 +428,20 @@ internal static class PdmHistory
 
             // The vendor archive-copy API runs on .NET Framework. Its VARIANT call can
             // terminate a CoreCLR process, even though the PDM metadata calls work there.
-            int CurrentVersion() => second is { } next && new FileInfo(first.Path) is { Exists: true, IsReadOnly: true, Length: > 0 }
-                ? next.Pin.Version : first.Pin.Version;
-
-            using var process = Process.Start(start) ?? throw PdmHistoryException.ClientUnavailable();
+            var activeVersion = first.Pin.Version;
+            using var process = new Process { StartInfo = start };
+            process.ErrorDataReceived += (_, e) =>
+            {
+                if (e.Data == "PDM_TARGET" && second is { } next)
+                    Volatile.Write(ref activeVersion, next.Pin.Version);
+            };
+            if (!process.Start()) throw PdmHistoryException.ClientUnavailable();
             var clock = Stopwatch.StartNew();
             var monitor = new PdmArchiveMonitor();
             var nextCheck = TimeSpan.Zero;
             try
             {
+                process.BeginErrorReadLine();
                 while (!process.WaitForExit(150))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -429,9 +452,10 @@ internal static class PdmHistory
                     bool hasWindow;
                     try { hasWindow = process.MainWindowHandle != IntPtr.Zero; }
                     catch (InvalidOperationException) when (process.HasExited) { break; }
-                    var update = monitor.Observe(elapsed, CurrentVersion(), scratch.TransferBytes(), hasWindow);
+                    var update = monitor.Observe(elapsed, Volatile.Read(ref activeVersion), scratch.TransferBytes(), hasWindow);
                     progress?.Report(update);
                 }
+                process.WaitForExit(); // Drain the target marker even on a fast client failure.
                 cancellationToken.ThrowIfCancellationRequested();
             }
             catch
@@ -443,25 +467,23 @@ internal static class PdmHistory
             }
             if (process.ExitCode != 0) throw process.ExitCode switch
             {
-                2 or 6 => new PdmHistoryException("PDM_LOCAL_IO", "无法在本机安全创建取档副本。", version: CurrentVersion()),
+                2 or 6 => new PdmHistoryException("PDM_LOCAL_IO", "无法在本机安全创建取档副本。", version: activeVersion),
                 3 => PdmHistoryException.ClientUnavailable(),
-                4 => VersionUnavailable(CurrentVersion()),
+                4 => VersionUnavailable(activeVersion),
                 5 => Changed(),
-                7 => PdmHistoryException.InvalidCopy(CurrentVersion()),
+                7 => new PdmHistoryException("PDM_BRIDGE_OUTDATED", "请重新安装完整版本以更新取档组件。"),
                 8 => new PdmHistoryException("PDM_NOT_LOGGED_IN", "请重新登录 PDM 库。"),
-                _ => PdmHistoryException.NativeFailure(process.ExitCode, CurrentVersion()),
+                _ => PdmHistoryException.NativeFailure(process.ExitCode, activeVersion),
             };
-            CheckArchivedCopy(first.Path, first.Pin);
-            if (second is { } extra) CheckArchivedCopy(extra.Path, extra.Pin);
-        }
 
-        private static void CheckArchivedCopy(string destination, ArchivePin pin)
-        {
-            var copy = new FileInfo(destination);
-            if (!copy.Exists) throw PdmHistoryException.InvalidCopy(pin.Version);
-            LocalDrawing.RequireAvailable(destination);
-            if (copy.Length == 0 || !copy.IsReadOnly || (pin.Size > 0 && copy.Length != pin.Size))
-                throw PdmHistoryException.InvalidCopy(pin.Version);
+            PdmArchiveCopy Prepare((string Path, ArchivePin Pin) item)
+            {
+                int number = item.Pin.Version;
+                progress?.Report(new($"正在校验 PDM 副本 V{number}", MessageEn: $"Verifying PDM copy V{number}"));
+                return PdmArchiveCopy.Prepare(item.Path, number, item.Pin.Size, () => scratch.CreateSnapshot(number),
+                    cancellationToken);
+            }
+            return (Prepare(first), second is { } extra ? Prepare(extra) : null);
         }
 
         private IEdmVersion5 ExactVersion(int number)
@@ -511,7 +533,7 @@ internal static class PdmHistory
             }
         }
 
-        private void CopyDraft(string destination, CancellationToken cancellationToken)
+        private PdmArchiveCopy CopyDraft(string destination, CancellationToken cancellationToken)
         {
             if (!IsOwnDraft()) throw DraftUnavailable();
             var before = SourceStamp.Read(path);
@@ -533,6 +555,7 @@ internal static class PdmHistory
             catch (IOException error) { throw DraftUnavailable(error); }
             var copy = new FileInfo(destination) { IsReadOnly = true };
             if (!IsOwnDraft() || copy.Length != before.Length || SourceStamp.Read(path) != before) throw Changed();
+            return new(destination, null, null);
         }
 
         private static bool Within(string root, string candidate) =>
