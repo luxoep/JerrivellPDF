@@ -7,11 +7,13 @@ For the SOLIDWORKS A-series Windows x64 builds. PDF work and drawing validation 
 
 ## Install or upgrade
 
-1. Download the `0.16.2A5` Windows x64 installer and compare its SHA-256 with `SHA256SUMS.txt` on the branch download page. [A-series installers](../installers/)
+1. Download the `0.16.2A6` Windows x64 installer and compare its SHA-256 with `SHA256SUMS.txt` on the branch download page. [A-series installers](../installers/)
 2. Install the x64 Microsoft Edge WebView2 Evergreen Runtime separately if needed. For an offline PC, get Microsoft's standalone installer before transferring it to that PC. [WebView2 download](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
 3. Run the Jerrivell PDF installer and open **Jerrivell PDF** from the Start menu. Use the full installer on a new PC so it receives the matching PDFium runtime and license files.
 
-Before upgrading, save open projects and exit the app. After installation, confirm `0.16.2A5` in Jerrivell PDF **Settings**. Use **Settings → Set as default PDF app** to choose the `.pdf` association in Windows. If File Explorer entries are missing, use **Settings → Repair Open with registration**. To remove the app, use **Windows Settings → Apps**.
+Before upgrading, save open projects and exit the app. After installation, confirm `0.16.2A6` in Jerrivell PDF **Settings**. Use **Settings → Set as default PDF app** to choose the `.pdf` association in Windows. If File Explorer entries are missing, use **Settings → Repair Open with registration**. To remove the app, use **Windows Settings → Apps**.
+
+For PDM history comparisons, upgrade each workstation with the full A6 installer and sign in to its PDM vault view. Open **Drawing Review → PDM version history** and check that the window shows **0.16.2A6**. [If retrieval takes time](SOLIDWORKS.md#when-pdm-history-loads-but-retrieval-stalls)
 
 ## Open, read and search
 

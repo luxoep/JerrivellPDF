@@ -21,6 +21,13 @@ The rules implemented in the A-series follow ConversionMaster 0.1.3. Dimensions 
 
 The version picker lists the check-ins returned by PDM. The app retrieves the exact selected numbers to private temporary files outside the vault view and opens those copies in read-only Detailing Mode. The PDM cache, checkout and workflow state stay intact. If access, archive availability or the saved drawing data prevents a version from opening, the review reports the error.
 
+## When PDM history loads but retrieval stalls
+
+1. Install the full **0.16.2A6** package on each affected PC and sign in to its local PDM vault view. **PDM history loaded** confirms that the list was read. Access to the contents of each selected version is checked during retrieval.
+2. Watch the version and elapsed time. A first retrieval can take longer while the client loads add-ins. If a PDM window is detected, press **Alt+Tab** to inspect the message. If an add-in reports an error, follow your site's PDM support instructions. The app never dismisses those prompts for you.
+3. Comparison and PDF export share the same retrieval rules. A growing transfer, a new version or opening or closing the PDM window restarts the ten-minute inactivity timer. The whole retrieval has a 30-minute limit. You can cancel during retrieval.
+4. If retrieval fails, record the version and any numeric error code. For an access denial, ask the vault administrator to verify access to that check-in. For a timeout, check the client prompts and archive connection. Refresh the history if the version is missing. The app never substitutes the cached or latest drawing.
+
 ## Export an annotated PDM review PDF
 
 1. Complete a comparison in **PDM version history**. Choose **Differences and review items** or **All annotations**, then select **Export annotated PDF** and enter a new filename.
@@ -49,6 +56,13 @@ The version picker lists the check-ins returned by PDM. The app retrieves the ex
 4. 点击对比并查看新增、删除、修改和待确认项。两份图纸的单位须可识别且一致，同为英寸或毫米。结果覆盖匹配图页和视图中已保存、可读的尺寸、公差和说明。遇到证据不足或匹配有歧义的项目时，按待确认项复核。轮廓几何变化需另外复核。
 
 版本列表以 PDM 返回的签入记录为准。程序按选中的实际版本号取档，将副本保存在库外私有临时目录并以只读详图模式打开。PDM 缓存、签出和发布状态保持原样。若权限、归档状态或图纸保存的数据导致版本无法打开，界面会提示原因。
+
+### 能读取 PDM 历史但取档缓慢时
+
+1. 在受影响的电脑上安装 **0.16.2A6** 完整安装包，登录本机 PDM 库视图。「已读取 PDM 历史」表示已取得版本列表。能否读取每个版本的图纸内容，要在取档时确认。
+2. 查看当前取档版本和已等待时间。首次取档时，客户端可能需要较长时间加载插件。若程序提示有 PDM 窗口，按 **Alt+Tab** 切换查看。遇到插件报错时，请按照所在单位的 PDM 支持流程处理。程序不会代为确认弹窗。
+3. 历史对比和导出标注 PDF 使用相同的取档规则。传输量增加、开始取下一版、PDM 窗口打开或关闭，都会重新计算 10 分钟的无进展等待时间。单次取档总时限为 30 分钟，等待时可取消。
+4. 取档失败时请记录版本号和界面显示的错误码。若明确提示拒绝访问，请联系管理员核对该签入版的读取权限。若提示超时，请检查客户端提示和归档服务器连接。若找不到所选版本，请刷新历史。程序不会用本机缓存或最新版替代所选版本。
 
 ### 导出 PDM 历史对比标注 PDF
 

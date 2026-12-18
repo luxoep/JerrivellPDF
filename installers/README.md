@@ -9,6 +9,7 @@ Download and run a Windows x64 installer. The installers are unsigned and requir
 
 | Version | Windows x64 installer |
 | --- | --- |
+| **0.16.2A6** · Allow slower PDM retrieval and show version, elapsed time and client prompts | [Download 0.16.2A6](https://raw.githubusercontent.com/luxoep/JerrivellPDF/98f3b728dd8ba12fbddfe4f7d4cd905caae3378c/installers/Jerrivell%20PDF_0.16.2A6_x64-setup.exe) |
 | **0.16.2A5** · Export annotated PDFs on the selected PDM target drawing | [Download 0.16.2A5](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9163115d1a17c1f351b7c76a3cb76a57088dcd52/installers/Jerrivell%20PDF_0.16.2A5_x64-setup.exe) |
 | **0.16.2A4** · Compare archived SOLIDWORKS PDM drawing versions | [Download 0.16.2A4](https://raw.githubusercontent.com/luxoep/JerrivellPDF/ea4bb1e672787763621e08920a265fc57d7613b0/installers/Jerrivell%20PDF_0.16.2A4_x64-setup.exe) |
 | **0.16.2A3** · Preserve backgrounds during original text editing and PDF export | [Download 0.16.2A3](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9002e7b65ac73c5c5b96299ea789524988310d8c/installers/Jerrivell%20PDF_0.16.2A3_x64-setup.exe) |
@@ -23,6 +24,7 @@ Use `Get-FileHash -Algorithm SHA256` in PowerShell to verify the downloaded file
 
 | 版本 | Windows x64 安装包 |
 | --- | --- |
+| **0.16.2A6** · 修复 PDM 慢速取档中断，显示版本、等待时间和客户端窗口提示 | [下载 0.16.2A6](https://raw.githubusercontent.com/luxoep/JerrivellPDF/98f3b728dd8ba12fbddfe4f7d4cd905caae3378c/installers/Jerrivell%20PDF_0.16.2A6_x64-setup.exe) |
 | **0.16.2A5** · 以所选 PDM 目标图纸为底图导出标注 PDF | [下载 0.16.2A5](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9163115d1a17c1f351b7c76a3cb76a57088dcd52/installers/Jerrivell%20PDF_0.16.2A5_x64-setup.exe) |
 | **0.16.2A4** · 对比 SOLIDWORKS PDM 已归档的工程图版本 | [下载 0.16.2A4](https://raw.githubusercontent.com/luxoep/JerrivellPDF/ea4bb1e672787763621e08920a265fc57d7613b0/installers/Jerrivell%20PDF_0.16.2A4_x64-setup.exe) |
 | **0.16.2A3** · 修复原文改色、文字行预览及导出的黑底问题 | [下载 0.16.2A3](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9002e7b65ac73c5c5b96299ea789524988310d8c/installers/Jerrivell%20PDF_0.16.2A3_x64-setup.exe) |

@@ -9,6 +9,10 @@ A local, open-source Windows workspace for PDF editing and SOLIDWORKS drawing re
 
 **SOLIDWORKS trial branch.** A-series builds use the drawing review workspace for native `.SLDDRW` files. For the regular PDF-to-PDF comparison workspace and stable installers, use `main`. [Development branches](docs/BRANCHES.md)
 
+### 0.16.2A6 · PDM retrieval on slower workstations
+
+Version comparison and annotated PDF export now allow time for PDM add-ins to load and large drawings to transfer. You can see the version being retrieved, elapsed time and prompts to check the PDM window. Timeouts and access denials have separate messages. [Windows x64 installer](installers/) · [PDM troubleshooting](docs/SOLIDWORKS.md#when-pdm-history-loads-but-retrieval-stalls)
+
 ### 0.16.2A5 · Annotated PDF from PDM history
 
 After comparing two versions, select **Differences and review items** or **All annotations**, then choose **Export annotated PDF**. The PDF uses the selected target drawing with its original sheet order and paper sizes. The export reports annotations that could not be placed and lets you open the result in Jerrivell PDF. [Download for Windows x64](installers/) · [PDM export guide](docs/SOLIDWORKS.md#export-an-annotated-pdm-review-pdf)
@@ -73,6 +77,10 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 一个面向 PDF 文档和 SOLIDWORKS 工程图的 Windows 开源工作台。PDF 阅读、编辑、打印及工程图单位核对都在本机执行。
 
 **SOLIDWORKS 试用分支。** A 系列在「图纸核对」工作区处理原生 `.SLDDRW`。常规 PDF 对 PDF 的对比工作区及稳定版安装包由 `main` 提供。[分支维护说明](docs/BRANCHES.md#简体中文)
+
+### 0.16.2A6 · 改进慢速环境下的 PDM 取档
+
+历史对比和导出标注 PDF 时，程序会为 PDM 加载插件和传输较大图纸留出时间，并显示当前版本、已等待时间和客户端窗口提示。超时与权限拒绝会分别说明。[Windows x64 安装包](installers/) · [PDM 取档排查](docs/SOLIDWORKS.md#能读取-pdm-历史但取档缓慢时)
 
 ### 0.16.2A5 · 导出 PDM 历史对比标注 PDF
 
