@@ -16,6 +16,19 @@ assert.equal(cadErrorText('导出的 PDF 已移动或无法打开。', 'en-US'),
 assert.equal(cadErrorText('CAD_CANCELLED', 'en-US'), 'CAD_CANCELLED');
 assert.equal(cadErrorText('Could not find ‘工程图.SLDDRW’.', 'en-US'), 'Could not find ‘工程图.SLDDRW’.');
 assert.match(cadErrorText('未识别的本机错误。', 'en-US'), /^Could not complete the drawing review/);
+const denied = 'PDM_ACCESS_DENIED: [V17 · 0x80040203] private path or client detail';
+assert.match(cadErrorText(denied, 'zh-CN'), /^V17 · 0x80040203 · PDM 拒绝读取/);
+assert.match(cadErrorText(denied, 'en-US'), /^V17 · 0x80040203 · PDM denied access/);
+assert.doesNotMatch(cadErrorText(denied, 'en-US'), /private/);
+assert.match(cadErrorText('PDM_CLIENT_ERROR: [0x80004005] 错误', 'en-US'), /^0x80004005 · PDM reported/);
+assert.match(cadErrorText('PDM_WINDOW_TIMEOUT: [V1] timeout', 'zh-CN'), /^V1 · .*PDM 窗口/);
+for (const code of ['ARCHIVE_TIMEOUT', 'ARCHIVE_CONNECTION', 'WINDOW_TIMEOUT', 'ADDIN_REFUSED', 'INVALID_COPY',
+  'VERSION_UNAVAILABLE', 'CLIENT_CANCELLED', 'CLIENT_ERROR']) {
+  const message = 'PDM_' + code + ': [V22] private detail';
+  assert.match(cadErrorText(message, 'en-US'), /^V22 · [A-Z]/);
+  assert.doesNotMatch(cadErrorText(message, 'en-US'), /permission|private|[\u4e00-\u9fff]/i);
+  assert.doesNotMatch(cadErrorText(message, 'zh-CN'), /权限|private/);
+}
 
 const executable = process.argv[2];
 if (executable) {

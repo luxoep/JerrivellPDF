@@ -31,7 +31,15 @@ const pdmErrors = new Map<string, [string, string]>([
   ['PDM_NOT_LOGGED_IN', ['请先在文件资源管理器中登录 PDM 库，然后刷新历史。', 'Sign in to the PDM vault in File Explorer, then refresh the history.']],
   ['PDM_CONNECTION_FAILED', ['无法连接 PDM 库。请检查客户端连接状态后重试。', 'Could not connect to the PDM vault. Check the client connection and try again.']],
   ['PDM_DRAWING_UNAVAILABLE', ['无法从 PDM 读取此图纸。请检查文件位置和读取权限。', 'Could not read this drawing from PDM. Check its location and your read permissions.']],
-  ['PDM_VERSION_UNAVAILABLE', ['无法从 PDM 取到所选版本。请刷新历史并检查归档访问权限。', 'The selected version could not be retrieved from PDM. Refresh the history and check archive access.']],
+  ['PDM_VERSION_UNAVAILABLE', ['未找到所选签入版本，请刷新历史后重新选择。', 'The selected check-in was not found. Refresh the history and select it again.']],
+  ['PDM_ACCESS_DENIED', ['PDM 拒绝读取，请联系管理员核对版本权限。', 'PDM denied access. Ask your administrator to check version permissions.']],
+  ['PDM_ADDIN_REFUSED', ['PDM 加载项拒绝了此次操作，请查看客户端提示。', 'A PDM add-in refused this operation. Check the client message.']],
+  ['PDM_ARCHIVE_CONNECTION', ['无法连接 PDM 归档服务器，请检查网络和登录状态。', 'Could not connect to the PDM archive server. Check the network and sign-in status.']],
+  ['PDM_ARCHIVE_TIMEOUT', ['PDM 取档超时，请检查客户端加载项和归档服务器连接后重试。', 'PDM retrieval timed out. Check client add-ins and the archive server connection, then try again.']],
+  ['PDM_WINDOW_TIMEOUT', ['取档超时时 PDM 窗口仍未关闭，请在 PDM 客户端检查提示后重试。', 'A PDM window was still open when retrieval timed out. Check the client message and try again.']],
+  ['PDM_CLIENT_CANCELLED', ['PDM 客户端已取消操作。', 'The PDM client cancelled the operation.']],
+  ['PDM_CLIENT_ERROR', ['PDM 客户端操作失败，请查看客户端提示并记录错误码。', 'PDM reported an error. Check the client message and record the error code.']],
+  ['PDM_INVALID_COPY', ['PDM 返回的副本未通过完整性或只读检查，请重新取档。', 'The PDM copy failed the size or read-only check. Retrieve it again.']],
   ['PDM_DRAFT_UNAVAILABLE', ['无法读取本地已保存草稿。请确认图纸由你签出并已保存在本机。', 'The saved local draft is unavailable. Check that you have the drawing checked out and saved on this computer.']],
   ['PDM_CHANGED_DURING_READ', ['读取期间图纸版本发生变化。请刷新历史并重新对比。', 'The drawing version changed during reading. Refresh the history and compare again.']],
   ['PDM_LOCAL_IO', ['无法在本机暂存 PDM 图纸版本。请检查临时文件夹和磁盘空间。', 'Could not stage the PDM drawing versions. Check the temporary folder and available disk space.']],
@@ -44,7 +52,11 @@ export function cadErrorText(error: unknown, language: 'en-US' | 'zh-CN'): strin
   const text = (error instanceof Error ? error.message : typeof error === 'string' ? error : '').trim();
   const pdmCode = /^PDM_[A-Z_]+\b/u.exec(text)?.[0];
   const pdmMessage = pdmCode ? pdmErrors.get(pdmCode) : undefined;
-  if (pdmMessage) return pdmMessage[language === 'en-US' ? 1 : 0];
+  if (pdmMessage) {
+    // Only carry the worker's version and HRESULT across language switches.
+    const label = /^PDM_[A-Z_]+: \[(V[1-9]\d{0,9}(?: · 0x[\dA-F]{8})?|0x[\dA-F]{8})\] /u.exec(text)?.[1];
+    return (label ? label + ' · ' : '') + pdmMessage[language === 'en-US' ? 1 : 0];
+  }
   if (language === 'zh-CN') return text || '无法完成图纸校审操作。';
   const known = englishErrors.get(text);
   if (known) return known;

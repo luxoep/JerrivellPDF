@@ -9,5 +9,6 @@
     <Compile Include="../../src-tauri/solidworks/Core/DrawingData.cs" />
     <Compile Include="../../src-tauri/solidworks/Core/DrawingHistoryComparison.cs" />
     <Compile Include="../../src-tauri/solidworks/Core/DrawingHistoryPdf.cs" />
+    <Compile Include="../../src-tauri/solidworks/Native/PdmArchiveMonitor.cs" />
   </ItemGroup>
 </Project>

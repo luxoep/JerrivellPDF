@@ -16,7 +16,7 @@ export type PdmHistory = {
   fileName: string;
   drawingToken: string;
   currentVersion: number;
-  localVersion: number;
+  localVersion?: number;
   localVersionObsolete: boolean;
   checkedOut: boolean;
   canUseLocalDraft: boolean;
@@ -174,10 +174,10 @@ export function PdmVersionControls({ language, tr, path, history, selection, rea
     </div>
     <div className="cad-pdm-output-row">
       {history && <div className="cad-pdm-history-status" role="status">
-        <strong>{tr('PDM 已连接', 'PDM connected')}</strong>
+        <strong>{tr('已读取 PDM 历史', 'PDM history loaded')}</strong>
         <span className="cad-pdm-vault">{history.vaultName}</span>
         <span>{tr('库中最新', 'Latest in vault')} {versionName(history.currentVersion)}</span>
-        <span>{tr('本机缓存', 'Local cache')} {history.localVersion > 0 ? versionName(history.localVersion) : '—'}
+        <span>{tr('本机缓存', 'Local cache')} {history.localVersion && history.localVersion > 0 ? versionName(history.localVersion) : '—'}
           {history.localVersionObsolete && <> · {tr('已过期', 'Obsolete')}</>}
         </span>
         {history.checkedOut && <span>{tr('已签出', 'Checked out')}</span>}

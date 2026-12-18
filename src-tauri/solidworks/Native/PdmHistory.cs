@@ -17,15 +17,6 @@ internal sealed record PdmVersionInfo(int Number, DateTime? CheckedInAt, string?
 internal sealed record PdmHistoryResult(string VaultName, string FileName, string DrawingToken, int CurrentVersion, int? LocalVersion,
     bool LocalVersionObsolete, bool CheckedOut, bool CanUseLocalDraft, IReadOnlyList<PdmVersionInfo> Versions);
 
-internal sealed class PdmHistoryException(string code, string detail, Exception? inner = null)
-    : InvalidOperationException($"{code}: {detail}", inner)
-{
-    public string Code { get; } = code;
-
-    public static PdmHistoryException ClientUnavailable(Exception? inner = null) =>
-        new("PDM_CLIENT_UNAVAILABLE", "找不到可用的 SOLIDWORKS PDM Professional 客户端 API。", inner);
-}
-
 internal sealed class PdmStagedComparison(PdmScratch scratch, PdmHistoryResult history, int baselineVersion, int? targetVersion)
     : IDisposable
 {
@@ -62,6 +53,17 @@ internal sealed class PdmScratch(string folder) : IDisposable
             throw new PdmHistoryException("PDM_LOCAL_IO", "取档目录中存在未预期的文件。");
     }
 
+    private IEnumerable<FileInfo> Transfers() => new DirectoryInfo(Folder).EnumerateFiles("*.tmp")
+        .Where(item => PdmArchiveMonitor.IsTransferFile(item.Name) &&
+            (item.Attributes & FileAttributes.ReparsePoint) == 0);
+
+    public long TransferBytes()
+    {
+        LocalDrawing.RequireAvailable(Folder);
+        try { return Transfers().Sum(item => item.Length); }
+        catch (FileNotFoundException) { return 0; } // Renamed by PDM while sampling.
+    }
+
     public void Dispose()
     {
         if (!Directory.Exists(Folder)) return;
@@ -76,7 +78,13 @@ internal sealed class PdmScratch(string folder) : IDisposable
                 if (file.IsReadOnly) file.IsReadOnly = false;
                 file.Delete();
             }
-            // Only the owned drawings may be removed. Never recurse or follow links.
+            // Cancelling a GetFileCopy can leave a partial download. Only clean
+            // PDM transfer files in this job, after the archive process exits.
+            foreach (var transfer in Transfers())
+            {
+                LocalDrawing.RequireAvailable(transfer.FullName);
+                transfer.Delete();
+            }
             Directory.Delete(Folder, recursive: false);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -98,22 +106,22 @@ internal static class PdmHistory
     }
 
     public static PdmStagedComparison Stage(string path, string drawingToken, int baselineVersion, int? targetVersion,
-        CancellationToken cancellationToken)
+        IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
     {
         if (baselineVersion <= 0 || targetVersion is <= 0 || targetVersion == baselineVersion)
             throw new PdmHistoryException("PDM_INVALID_SELECTION", "请选择两个不同的版本，或选择本机已保存稿。");
 #if PDM_INTEROP
-        return Run(() => PdmClient.Stage(path, drawingToken, baselineVersion, targetVersion, cancellationToken), cancellationToken);
+        return Run(() => PdmClient.Stage(path, drawingToken, baselineVersion, targetVersion, progress, cancellationToken), cancellationToken);
 #else
         throw PdmHistoryException.ClientUnavailable();
 #endif
     }
 
     public static PdmStagedTarget StageTarget(string path, string drawingToken, int? targetVersion,
-        CancellationToken cancellationToken)
+        IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
     {
 #if PDM_INTEROP
-        return Run(() => PdmClient.StageTarget(path, drawingToken, targetVersion, cancellationToken), cancellationToken);
+        return Run(() => PdmClient.StageTarget(path, drawingToken, targetVersion, progress, cancellationToken), cancellationToken);
 #else
         throw PdmHistoryException.ClientUnavailable();
 #endif
@@ -131,7 +139,7 @@ internal static class PdmHistory
         }
         catch (COMException error)
         {
-            throw new PdmHistoryException("PDM_CONNECTION_FAILED", $"PDM 操作失败（0x{error.HResult:X8}）。", error);
+            throw PdmHistoryException.NativeFailure(error.ErrorCode);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException ||
             error is InvalidOperationException and not PdmHistoryException)
@@ -159,14 +167,14 @@ internal static class PdmHistory
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static PdmStagedComparison Stage(string path, string drawingToken, int baseline, int? target,
-            CancellationToken cancellationToken)
+            IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
         {
             using var client = Connect(path, cancellationToken);
             if (!string.Equals(client._drawingToken, drawingToken, StringComparison.Ordinal)) throw Changed();
             var history = client.History(cancellationToken);
-            if (!history.Versions.Any(version => version.Number == baseline) ||
-                target is int selected && !history.Versions.Any(version => version.Number == selected))
-                throw VersionUnavailable();
+            if (!history.Versions.Any(version => version.Number == baseline)) throw VersionUnavailable(baseline);
+            if (target is int selected && !history.Versions.Any(version => version.Number == selected))
+                throw VersionUnavailable(selected);
             if (target is null && !history.CanUseLocalDraft) throw DraftUnavailable();
 
             var scratch = client.CreateScratch();
@@ -176,7 +184,7 @@ internal static class PdmHistory
                 var baselinePin = client.ReadPin(baseline);
                 var targetPin = target is int archived ? client.ReadPin(archived) : null;
                 client.CopyArchived(scratch, (staged.BaselinePath, baselinePin),
-                    targetPin is null ? null : (staged.TargetPath, targetPin), cancellationToken);
+                    targetPin is null ? null : (staged.TargetPath, targetPin), progress, cancellationToken);
                 if (targetPin is null) client.CopyDraft(staged.TargetPath, cancellationToken);
 
                 client.VerifyIdentity();
@@ -195,7 +203,7 @@ internal static class PdmHistory
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static PdmStagedTarget StageTarget(string path, string drawingToken, int? target,
-            CancellationToken cancellationToken)
+            IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
         {
             using var client = Connect(path, cancellationToken);
             if (!string.Equals(client._drawingToken, drawingToken, StringComparison.Ordinal)) throw Changed();
@@ -211,7 +219,7 @@ internal static class PdmHistory
                 }
                 else
                 {
-                    client.CopyArchived(scratch, (staged.TargetPath, pin), null, cancellationToken);
+                    client.CopyArchived(scratch, (staged.TargetPath, pin), null, progress, cancellationToken);
                     client.VerifyIdentity();
                     client.VerifyPin(pin);
                 }
@@ -376,7 +384,7 @@ internal static class PdmHistory
         }
 
         private void CopyArchived(PdmScratch scratch, (string Path, ArchivePin Pin) first,
-            (string Path, ArchivePin Pin)? second, CancellationToken cancellationToken)
+            (string Path, ArchivePin Pin)? second, IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var helper = Path.Combine(AppContext.BaseDirectory, "Jerrivell.PdmArchive.exe");
@@ -402,14 +410,27 @@ internal static class PdmHistory
 
             // The vendor archive-copy API runs on .NET Framework. Its VARIANT call can
             // terminate a CoreCLR process, even though the PDM metadata calls work there.
+            int CurrentVersion() => second is { } next && new FileInfo(first.Path) is { Exists: true, IsReadOnly: true, Length: > 0 }
+                ? next.Pin.Version : first.Pin.Version;
+
             using var process = Process.Start(start) ?? throw PdmHistoryException.ClientUnavailable();
             var clock = Stopwatch.StartNew();
+            var monitor = new PdmArchiveMonitor();
+            var nextCheck = TimeSpan.Zero;
             try
             {
                 while (!process.WaitForExit(150))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (clock.Elapsed >= TimeSpan.FromMinutes(2)) throw VersionUnavailable();
+                    var elapsed = clock.Elapsed;
+                    if (elapsed < nextCheck) continue;
+                    nextCheck = elapsed + TimeSpan.FromSeconds(1);
+                    process.Refresh();
+                    bool hasWindow;
+                    try { hasWindow = process.MainWindowHandle != IntPtr.Zero; }
+                    catch (InvalidOperationException) when (process.HasExited) { break; }
+                    var update = monitor.Observe(elapsed, CurrentVersion(), scratch.TransferBytes(), hasWindow);
+                    progress?.Report(update);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
             }
@@ -422,10 +443,13 @@ internal static class PdmHistory
             }
             if (process.ExitCode != 0) throw process.ExitCode switch
             {
-                2 or 6 => new PdmHistoryException("PDM_LOCAL_IO", "无法在本机安全创建取档副本。"),
-                3 => new PdmHistoryException("PDM_CONNECTION_FAILED", "无法使用现有 PDM 登录连接服务器。"),
+                2 or 6 => new PdmHistoryException("PDM_LOCAL_IO", "无法在本机安全创建取档副本。", version: CurrentVersion()),
+                3 => PdmHistoryException.ClientUnavailable(),
+                4 => VersionUnavailable(CurrentVersion()),
                 5 => Changed(),
-                _ => VersionUnavailable(),
+                7 => PdmHistoryException.InvalidCopy(CurrentVersion()),
+                8 => new PdmHistoryException("PDM_NOT_LOGGED_IN", "请重新登录 PDM 库。"),
+                _ => PdmHistoryException.NativeFailure(process.ExitCode, CurrentVersion()),
             };
             CheckArchivedCopy(first.Path, first.Pin);
             if (second is { } extra) CheckArchivedCopy(extra.Path, extra.Pin);
@@ -434,10 +458,10 @@ internal static class PdmHistory
         private static void CheckArchivedCopy(string destination, ArchivePin pin)
         {
             var copy = new FileInfo(destination);
-            if (!copy.Exists) throw VersionUnavailable();
+            if (!copy.Exists) throw PdmHistoryException.InvalidCopy(pin.Version);
             LocalDrawing.RequireAvailable(destination);
             if (copy.Length == 0 || !copy.IsReadOnly || (pin.Size > 0 && copy.Length != pin.Size))
-                throw VersionUnavailable();
+                throw PdmHistoryException.InvalidCopy(pin.Version);
         }
 
         private IEdmVersion5 ExactVersion(int number)
@@ -447,9 +471,9 @@ internal static class PdmHistory
                 var version = Versions.GetVersion(number);
                 if (version is not null && version.VersionNo == number) return version;
                 Release(version);
-                throw VersionUnavailable();
+                throw VersionUnavailable(number);
             }
-            catch (COMException error) { throw VersionUnavailable(error); }
+            catch (COMException error) { throw PdmHistoryException.NativeFailure(error.ErrorCode, number); }
         }
 
         private static ArchivePin Pin(IEdmVersion5 version) => new(version.VersionNo, VersionDate(version),
@@ -519,8 +543,8 @@ internal static class PdmHistory
         private static PdmHistoryException NotVaultDrawing(Exception? inner = null) =>
             new("PDM_NOT_VAULT_DRAWING", "请选择本机 PDM 库视图中的 .SLDDRW 工程图。", inner);
 
-        private static PdmHistoryException VersionUnavailable(Exception? inner = null) =>
-            new("PDM_VERSION_UNAVAILABLE", "无法读取所选签入版本。请检查权限、服务器连接或归档状态。", inner);
+        private static PdmHistoryException VersionUnavailable(int number) =>
+            new("PDM_VERSION_UNAVAILABLE", "找不到所选签入版本。请刷新历史。", version: number);
 
         private static PdmHistoryException DraftUnavailable(Exception? inner = null) =>
             new("PDM_DRAFT_UNAVAILABLE", "此图纸没有可以读取的本机已签出保存稿。", inner);

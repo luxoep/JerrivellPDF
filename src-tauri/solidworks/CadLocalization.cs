@@ -247,14 +247,22 @@ internal static class CadLocalization
             _ => $"SOLIDWORKS could not complete the operation (0x{error.HResult:X8}). Check the drawing and try again.",
         });
 
-    private static string PdmError(PdmHistoryException error) => $"{error.Code}: " + (error.Code switch
+    private static string PdmError(PdmHistoryException error) => error.MessagePrefix + (error.Code switch
     {
         "PDM_CLIENT_UNAVAILABLE" => "A compatible SOLIDWORKS PDM Professional client was not found.",
         "PDM_NOT_LOGGED_IN" => "Sign in to SOLIDWORKS PDM in the vault view.",
         "PDM_CONNECTION_FAILED" => "Could not connect using the existing SOLIDWORKS PDM session.",
         "PDM_NOT_VAULT_DRAWING" => "Select a .SLDDRW drawing in a configured PDM vault view.",
         "PDM_DRAWING_UNAVAILABLE" => "The drawing is unavailable, or this account cannot read it.",
-        "PDM_VERSION_UNAVAILABLE" => "The exact selected drawing version could not be retrieved.",
+        "PDM_VERSION_UNAVAILABLE" => "The selected check-in was not found. Refresh the history.",
+        "PDM_ACCESS_DENIED" => "PDM denied access. Ask your administrator to check version permissions.",
+        "PDM_ADDIN_REFUSED" => "A PDM add-in refused this operation. Check the client message.",
+        "PDM_ARCHIVE_CONNECTION" => "Check the PDM archive server connection and sign-in.",
+        "PDM_ARCHIVE_TIMEOUT" => "PDM retrieval timed out. Check client add-ins and the archive connection.",
+        "PDM_WINDOW_TIMEOUT" => "A PDM window remained open. Check the client message and try again.",
+        "PDM_CLIENT_CANCELLED" => "The PDM client cancelled the operation.",
+        "PDM_CLIENT_ERROR" => "PDM reported an error. Check the client message and error code.",
+        "PDM_INVALID_COPY" => "The PDM copy failed the size or read-only check. Retrieve it again.",
         "PDM_DRAFT_UNAVAILABLE" => "The saved local draft is unavailable for comparison.",
         "PDM_CHANGED_DURING_READ" => "The PDM drawing or version changed. Refresh its history and try again.",
         "PDM_INVALID_SELECTION" => "Choose two different checked-in versions or a saved local draft.",

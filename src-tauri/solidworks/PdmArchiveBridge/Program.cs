@@ -17,6 +17,8 @@ internal static class Program
     private const int ArchiveUnavailable = 4;
     private const int IdentityChanged = 5;
     private const int LocalIo = 6;
+    private const int InvalidCopy = 7;
+    private const int SessionExpired = 8;
     private const string InteropName = "EPDM.Interop.epdm";
 
     [STAThread]
@@ -63,7 +65,8 @@ internal static class Program
             if (Directory.GetFileSystemEntries(scratch).Length != 0) return LocalIo;
             return Copy(drawing, args[2], fileId, folderId, scratch, baseline, target);
         }
-        catch (COMException) { return ClientUnavailable; }
+        // Relay the native HRESULT only, never client messages with vault paths.
+        catch (COMException error) { return error.ErrorCode; }
         catch (TypeLoadException) { return ClientUnavailable; }
         catch (FileLoadException) { return ClientUnavailable; }
         catch (BadImageFormatException) { return ClientUnavailable; }
@@ -95,9 +98,9 @@ internal static class Program
             }
         }
         if (!string.Equals(selectedVault, expectedVault, StringComparison.OrdinalIgnoreCase)) return IdentityChanged;
-        if (((IEdmVault11)vault).GetLoggedInWindowsUserID(selectedVault) <= 0) return ClientUnavailable;
+        if (((IEdmVault11)vault).GetLoggedInWindowsUserID(selectedVault) <= 0) return SessionExpired;
         vault.LoginAuto(selectedVault, 0);
-        if (!vault.IsLoggedIn) return ClientUnavailable;
+        if (!vault.IsLoggedIn) return SessionExpired;
         IEdmFolder5 folder;
         IEdmFile5 file = vault.GetFileFromPath(drawing, out folder);
         if (file == null || folder == null || file.ID != fileId || folder.ID != folderId ||
@@ -114,18 +117,14 @@ internal static class Program
         string destination = Path.Combine(scratch, name);
         RequireLocal(scratch);
         if (File.Exists(destination) || Directory.Exists(destination)) return LocalIo;
-        try
-        {
-            var version = versions.GetVersion(number);
-            if (version == null || version.VersionNo != number) return ArchiveUnavailable;
-            object targetFolder = scratch + Path.DirectorySeparatorChar;
-            const int flags = (int)(EdmGetFlag.EdmGet_MakeReadOnly | EdmGetFlag.EdmGet_DisableRefresh);
-            version.GetFileCopy(0, ref targetFolder, flags, name);
-        }
-        catch (COMException) { return ArchiveUnavailable; }
+        var version = versions.GetVersion(number);
+        if (version == null || version.VersionNo != number) return ArchiveUnavailable;
+        object targetFolder = scratch + Path.DirectorySeparatorChar;
+        const int flags = (int)(EdmGetFlag.EdmGet_MakeReadOnly | EdmGetFlag.EdmGet_DisableRefresh);
+        version.GetFileCopy(0, ref targetFolder, flags, name);
         var copy = new FileInfo(destination);
         return copy.Exists && copy.Length > 0 && copy.IsReadOnly &&
-            (copy.Attributes & FileAttributes.ReparsePoint) == 0 ? 0 : ArchiveUnavailable;
+            (copy.Attributes & FileAttributes.ReparsePoint) == 0 ? 0 : InvalidCopy;
     }
 
     private static bool Positive(string value, out int number)

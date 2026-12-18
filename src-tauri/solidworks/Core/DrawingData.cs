@@ -155,4 +155,4 @@ public enum PdfContent { ActionItems, All }
 
 public sealed record PdfResult(string Path, int SheetCount, int InlineCount, int UnplacedCount, int LegendSheetCount);
 
-public sealed record OperationProgress(string Message, int? Percent = null);
+public sealed record OperationProgress(string Message, int? Percent = null, string? MessageEn = null);

@@ -121,7 +121,7 @@ internal sealed class CadWorker(TextReader input, TextWriter output) : IDisposab
                 {
                     jobId = job.Id,
                     message = item.Message,
-                    messageEn = CadLocalization.Progress(item.Message, command == "export"),
+                    messageEn = item.MessageEn ?? CadLocalization.Progress(item.Message, command == "export"),
                     percent = item.Percent,
                 },
             }));

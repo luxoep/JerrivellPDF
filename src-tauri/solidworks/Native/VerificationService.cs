@@ -43,7 +43,7 @@ public sealed class VerificationService : IDisposable
         _worker.RunAsync(() =>
         {
             progress?.Report(new OperationProgress("从 PDM 读取所选版本", 8));
-            using var staged = PdmHistory.Stage(path, drawingToken, baselineVersion, targetVersion, cancellationToken);
+            using var staged = PdmHistory.Stage(path, drawingToken, baselineVersion, targetVersion, progress, cancellationToken);
 
             progress?.Report(new OperationProgress("读取历史基准工程图", 32));
             var (baseline, _, baselineHash) = ReadHistory(staged.BaselinePath, cancellationToken);
@@ -79,7 +79,7 @@ public sealed class VerificationService : IDisposable
                 ?? throw new InvalidOperationException("PDM_HISTORY_EXPORT_NOT_READY: 请先完成 PDM 历史对比再导出 PDF。");
             destination = NativePdfExporter.RequireDestination(destination);
             progress?.Report(new OperationProgress("从 PDM 重新读取目标工程图", 5));
-            using var staged = PdmHistory.StageTarget(originalPath, drawingToken, history.TargetVersion, cancellationToken);
+            using var staged = PdmHistory.StageTarget(originalPath, drawingToken, history.TargetVersion, progress, cancellationToken);
             var targetPath = DrawingPath(staged.TargetPath);
             var stamp = SourceStamp.Read(targetPath);
             if (DrawingHistoryPdf.HashDrawing(targetPath) != history.TargetHash)

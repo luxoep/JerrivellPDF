@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 using ConversionMaster.Core;
+using ConversionMaster.SolidWorks;
 using System.Text.Json;
 
 var baseline = Snapshot([
@@ -85,7 +86,53 @@ try
 }
 catch (InvalidOperationException error) when (error.Message.StartsWith("PDM_HISTORY_UNIT:", StringComparison.Ordinal)) { }
 
-Console.WriteLine("PASS: native SOLIDWORKS history matching, units, coverage and PDF annotation mapping");
+var archive = new PdmArchiveMonitor();
+archive.Observe(TimeSpan.Zero, 15, 0, false);
+var loading = archive.Observe(TimeSpan.FromSeconds(175), 15, 0, false);
+Require(loading.Message.Contains("V15 · 02:55") && loading.MessageEn!.Contains("V15 · 02:55"),
+    "A slow PDM add-in can take longer than two minutes before the first byte arrives.");
+var dialog = archive.Observe(TimeSpan.FromSeconds(183), 15, 0, true);
+Require(dialog.Message.Contains("Alt+Tab") && dialog.MessageEn!.Contains("Alt+Tab"),
+    "PDM prompts should be visible to users in both languages.");
+archive.Observe(TimeSpan.FromSeconds(254), 15, 100, false);
+archive.Observe(TimeSpan.FromMinutes(13), 15, 200, false);
+var next = archive.Observe(TimeSpan.FromMinutes(21), 42, 0, false);
+Require(next.Message.Contains("V42") && next.MessageEn!.Contains("V42"),
+    "Advancing to a different version must reset the inactivity budget.");
+ExpectTimeout(archive, 30, 42, 1000, false, "PDM_ARCHIVE_TIMEOUT");
+var stalled = new PdmArchiveMonitor();
+stalled.Observe(TimeSpan.Zero, 2, 100, false);
+stalled.Observe(TimeSpan.FromMinutes(9), 2, 100, false);
+ExpectTimeout(stalled, 10, 2, 100, false, "PDM_ARCHIVE_TIMEOUT");
+var prompt = new PdmArchiveMonitor();
+prompt.Observe(TimeSpan.Zero, 7, 0, true);
+ExpectTimeout(prompt, 10, 7, 0, true, "PDM_WINDOW_TIMEOUT");
+Require(PdmArchiveMonitor.IsTransferFile("Con12F4.tmp") && PdmArchiveMonitor.IsTransferFile("ConA.tmp") &&
+    !PdmArchiveMonitor.IsTransferFile("Con12F4.tmp.bak") && !PdmArchiveMonitor.IsTransferFile("ConXYZ.tmp") &&
+    !PdmArchiveMonitor.IsTransferFile(@"..\Con0001.tmp") && !PdmArchiveMonitor.IsTransferFile("other.tmp"),
+    "Only a PDM transfer basename may qualify for cleanup in the private job folder.");
+foreach (var (hr, code) in new (uint, string)[] {
+    (0x80040203, "PDM_ACCESS_DENIED"), (0x8004023F, "PDM_ARCHIVE_CONNECTION"),
+    (0x8004021A, "PDM_ADDIN_REFUSED"), (0x80040224, "PDM_VERSION_UNAVAILABLE"),
+    (0x80040239, "PDM_LOCAL_IO"), (0x80004005, "PDM_CLIENT_ERROR"),
+})
+{
+    var failure = PdmHistoryException.NativeFailure(unchecked((int)hr), 12);
+    Require(failure.Code == code && failure.Message.StartsWith($"{code}: [V12 · 0x{hr:X8}] "),
+        "The selected number and native error code should survive without guessing permissions.");
+}
+
+Console.WriteLine("PASS: SOLIDWORKS history, PDF mapping, slow PDM transfers, deadlines and diagnostics");
+
+static void ExpectTimeout(PdmArchiveMonitor monitor, int minutes, int version, long bytes, bool window, string code)
+{
+    try
+    {
+        monitor.Observe(TimeSpan.FromMinutes(minutes), version, bytes, window);
+        throw new InvalidOperationException("The PDM wait was not bounded.");
+    }
+    catch (PdmHistoryException error) when (error.Code == code && error.Message.Contains($"[V{version}]")) { }
+}
 
 static DrawingHistoryRow[] Compare(DrawingSnapshot baseline, DrawingSnapshot target) =>
     DrawingHistoryComparison.Compare(baseline, target, CancellationToken.None);
