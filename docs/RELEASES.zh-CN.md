@@ -4,7 +4,7 @@
 
 在对应版本的发布页下载 Windows x64 安装包、对应源码及其他附件。各历史版本沿用发布时附带的许可。[最新版](https://github.com/luxoep/JerrivellPDF/releases/latest) · [如何校验下载文件](../PUBLICATION.md#简体中文)
 
-稳定版可从 GitHub Releases 和稳定版分支下载，试用版 0.16.2A6 在 SOLIDWORKS 分支提供。下面的发布验证记录对应 0.16.1 归档安装包。[0.16.1 发布验证](VALIDATION.zh-CN.md) · [当前版本安装包](BRANCHES.md#简体中文)
+稳定版可从 GitHub Releases 和稳定版分支下载，试用版 0.16.2A7 在 SOLIDWORKS 分支提供。下面的发布验证记录对应 0.16.1 归档安装包。[0.16.1 发布验证](VALIDATION.zh-CN.md) · [当前版本安装包](BRANCHES.md#简体中文)
 
 | 版本 | Windows x64 安装包与对应源码 | 本版原创代码许可 |
 | --- | --- | --- |

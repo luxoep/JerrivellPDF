@@ -9,6 +9,10 @@ A local, open-source Windows workspace for PDF editing and SOLIDWORKS drawing re
 
 **SOLIDWORKS trial branch.** A-series builds use the drawing review workspace for native `.SLDDRW` files. For the regular PDF-to-PDF comparison workspace and stable installers, use `main`. [Development branches](docs/BRANCHES.md)
 
+### 0.16.2A7 · Verified copies for PDM history
+
+Comparison and annotated PDF export now wait for the retrieved file to settle. If PDM leaves a complete copy writable, Jerrivell PDF creates a separate read-only copy outside the vault and checks that its SHA-256 matches. Errors identify the affected version and distinguish missing, empty, locked and incomplete copies. A size mismatch shows the expected and received byte counts. [Windows x64 installer](installers/) · [Installation](docs/QUICK_START.md) · [Copy checks](docs/SOLIDWORKS.md#pdm-copy-checks)
+
 ### 0.16.2A6 · PDM retrieval on slower workstations
 
 Version comparison and annotated PDF export now allow time for PDM add-ins to load and large drawings to transfer. You can see the version being retrieved, elapsed time and prompts to check the PDM window. Timeouts and access denials have separate messages. [Windows x64 installer](installers/) · [PDM troubleshooting](docs/SOLIDWORKS.md#when-pdm-history-loads-but-retrieval-stalls)
@@ -77,6 +81,10 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 一个面向 PDF 文档和 SOLIDWORKS 工程图的 Windows 开源工作台。PDF 阅读、编辑、打印及工程图单位核对都在本机执行。
 
 **SOLIDWORKS 试用分支。** A 系列在「图纸核对」工作区处理原生 `.SLDDRW`。常规 PDF 对 PDF 的对比工作区及稳定版安装包由 `main` 提供。[分支维护说明](docs/BRANCHES.md#简体中文)
+
+### 0.16.2A7 · 改进 PDM 取档兼容性与完整性校验
+
+历史对比和导出标注 PDF 时，程序会等待取档副本写入稳定。若 PDM 返回的完整副本仍可写，程序会在库外创建独立只读副本，核对两份文件的 SHA-256。报错会标出具体版本，区分未生成、空文件、文件占用和大小不符等原因。大小不符时会显示归档与实际字节数。[Windows x64 安装包](installers/) · [安装指引](docs/QUICK_START.zh-CN.md) · [副本校验说明](docs/SOLIDWORKS.md#pdm-副本校验)
 
 ### 0.16.2A6 · 改进慢速环境下的 PDM 取档
 

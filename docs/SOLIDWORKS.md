@@ -23,10 +23,23 @@ The version picker lists the check-ins returned by PDM. The app retrieves the ex
 
 ## When PDM history loads but retrieval stalls
 
-1. Install the full **0.16.2A6** package on each affected PC and sign in to its local PDM vault view. **PDM history loaded** confirms that the list was read. Access to the contents of each selected version is checked during retrieval.
+1. Install the full **0.16.2A7** package on each affected PC and sign in to its local PDM vault view. **PDM history loaded** confirms that the list was read. Access to the contents of each selected version is checked during retrieval.
 2. Watch the version and elapsed time. A first retrieval can take longer while the client loads add-ins. If a PDM window is detected, press **Alt+Tab** to inspect the message. If an add-in reports an error, follow your site's PDM support instructions. The app never dismisses those prompts for you.
 3. Comparison and PDF export share the same retrieval rules. A growing transfer, a new version or opening or closing the PDM window restarts the ten-minute inactivity timer. The whole retrieval has a 30-minute limit. You can cancel during retrieval.
 4. If retrieval fails, record the version and any numeric error code. For an access denial, ask the vault administrator to verify access to that check-in. For a timeout, check the client prompts and archive connection. Refresh the history if the version is missing. The app never substitutes the cached or latest drawing.
+
+## PDM copy checks
+
+After the PDM client returns, A7 allows up to five seconds per version for the file to appear and settle. It checks the selected version, check-in time and byte count. The file must be local, nonempty and readable without a concurrent writer. If the copy is still writable, A7 creates a separate read-only file outside the vault and compares its SHA-256 with the retrieved bytes. The app checks the hash before and after reading and checks the target again for export. This detects changes after retrieval. It does not certify the contents of the server archive.
+
+| Message | Next step |
+| --- | --- |
+| Missing, empty or still changing | Check PDM client prompts and retry. If it repeats, ask the administrator to verify that check-in. |
+| Invalid archive size, byte count mismatch or SHA-256 mismatch | Refresh history and retrieve again. Record the version and any expected and received byte counts. The app stops before using a failed copy. |
+| File busy or local access denied | Wait for the other program to release the file or check access to the Windows temporary folder. Vault access errors are reported separately. |
+| Unsupported path, write failure or read-only failure | Check free disk space and temporary folder access. Use local storage outside synced folders and links. Leave the vault drawing and its cached attributes unchanged. |
+
+**A7 verification.** On one Windows workstation, two real drawing pairs were compared using the installed build and again with the retrieved temporary files deliberately left writable in an isolated test. All four version hashes and both sets of comparison results matched. The annotated PDFs rendered identically at 96 dpi for each pair. The tests covered both export scopes and left the local drawing files, cached versions and checkout states unchanged. Check the export receipt for notes without a placement.
 
 ## Export an annotated PDM review PDF
 
@@ -59,10 +72,23 @@ The version picker lists the check-ins returned by PDM. The app retrieves the ex
 
 ### 能读取 PDM 历史但取档缓慢时
 
-1. 在受影响的电脑上安装 **0.16.2A6** 完整安装包，登录本机 PDM 库视图。「已读取 PDM 历史」表示已取得版本列表。能否读取每个版本的图纸内容，要在取档时确认。
+1. 在受影响的电脑上安装 **0.16.2A7** 完整安装包，登录本机 PDM 库视图。「已读取 PDM 历史」表示已取得版本列表。能否读取每个版本的图纸内容，要在取档时确认。
 2. 查看当前取档版本和已等待时间。首次取档时，客户端可能需要较长时间加载插件。若程序提示有 PDM 窗口，按 **Alt+Tab** 切换查看。遇到插件报错时，请按照所在单位的 PDM 支持流程处理。程序不会代为确认弹窗。
 3. 历史对比和导出标注 PDF 使用相同的取档规则。传输量增加、开始取下一版、PDM 窗口打开或关闭，都会重新计算 10 分钟的无进展等待时间。单次取档总时限为 30 分钟，等待时可取消。
 4. 取档失败时请记录版本号和界面显示的错误码。若明确提示拒绝访问，请联系管理员核对该签入版的读取权限。若提示超时，请检查客户端提示和归档服务器连接。若找不到所选版本，请刷新历史。程序不会用本机缓存或最新版替代所选版本。
+
+### PDM 副本校验
+
+PDM 客户端返回后，A7 为每个版本最多等待 5 秒，确认文件已生成且写入稳定。程序核对所选版本号、签入时间和字节数，要求副本位于本机、非空且读取时没有其他程序写入。若副本仍可写，程序会在库外创建独立只读副本，核对两者的 SHA-256。程序还会在读取前后校验文件，导出时重新校验目标版。这些检查可以发现取档后的内容变化，无法证明服务器上的原始归档本身正确。
+
+| 界面提示 | 建议操作 |
+| --- | --- |
+| 未生成、空文件或仍在变化 | 查看 PDM 客户端提示并重试。若反复出现，请管理员检查对应签入版。 |
+| 归档大小无效、字节数不符或 SHA-256 不一致 | 刷新历史后重新取档，记录版本号和提示中的归档、实际字节数。校验失败的文件不会继续用于校审。 |
+| 文件占用或本机拒绝访问 | 等待其他程序释放文件，或检查 Windows 临时目录的访问权限。PDM 库拒绝访问会单独提示。 |
+| 路径不支持、创建失败或无法保持只读 | 检查本机剩余空间和临时目录权限，确认目录位于本机且不经过同步目录或链接。请保留库内原图和缓存的文件属性。 |
+
+**A7 实测范围。** 在一台 Windows 工作站上，分别用安装版直接取档和在隔离测试中将临时副本设为可写，完成两张真实工程图的历史对比。四个版本的文件校验值和两组对比结果均一致。两种导出范围都经过测试，每张图两次导出的 PDF 按 96 DPI 渲染后逐像素一致。本机图纸文件、缓存版本和签出状态均未变化。未放置的旁注数量请查看导出结果。
 
 ### 导出 PDM 历史对比标注 PDF
 
