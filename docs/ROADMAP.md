@@ -3,11 +3,11 @@
 
 [简体中文](ROADMAP.zh-CN.md) · [Project home](../README.md)
 
-Jerrivell PDF 0.16.3 improves same-page edits and object inspection on dense pages. Erasing and feature extraction now share adjustable selections. The versions below are planning targets. [Current release](RELEASES.md) · [Editing and validation](EDITING-0.16.3.md#validation)
+0.17.0 adds outline navigation, marks and stamps together, direct line editing, recent files and explicit drafts on close. The items below are future targets. [Current release](RELEASES.md) · [Workspace and validation](WORKSPACE-0.17.0.md#validation)
 
 ## Feature roadmap
 
-### 0.17.0 · Local autosave and recovery
+### Next · Optional local autosave and crash recovery
 
 - Save a bounded local recovery draft for each edited tab. Keep drafts separate from the source PDF and the last explicitly saved `.jvp`. Let users clear drafts or disable recovery for a document.
 - Restore page order, editable objects and their assets, split-view layout, reading position and zoom. On the next launch, show the document and draft time so users can choose what to restore.
@@ -31,7 +31,7 @@ Jerrivell PDF 0.16.3 improves same-page edits and object inspection on dense pag
 
 ### Later · Bookmarks and native PDF annotations
 
-- Start with a tree view for document outlines and navigation to their destination pages. Handle nested bookmarks and unavailable destinations.
+- Extend the read-only outline with bookmark creation, renaming, moving and precise destinations within a page.
 - Preserve bookmark targets when pages are moved or reused in exports. Check destinations after reordering, merging or deleting pages.
 - Add native text highlights and notes with appearances that survive export. Verify that both their appearance and their editable properties can be reopened in Jerrivell PDF and a second PDF reader.
 
@@ -47,7 +47,7 @@ Jerrivell PDF 0.16.3 improves same-page edits and object inspection on dense pag
 
 ## Next optimization · CPU and GPU acceleration
 
-Version 0.16.0 shipped higher-resolution page crop previews and CPU-parallel drawing tiles. Use 0.16.3 as the baseline for profiling, multi-document improvements and optional GPU evaluation.
+Version 0.16.0 shipped higher-resolution page crop previews and CPU-parallel drawing tiles. Use 0.17.0 as the baseline for profiling, multi-document improvements and optional GPU evaluation.
 
 ### 1. Measure the pipeline and improve reading
 
@@ -65,6 +65,6 @@ Version 0.16.0 shipped higher-resolution page crop previews and CPU-parallel dra
 - Prototype local pixel difference and alignment scoring with `wgpu` and Direct3D 12 if those stages dominate the CPU baseline. Include transfers to and from GPU memory, tile assembly and report generation in the total time. Keep a bounded tile size and fall back to CPU when the adapter is unsupported or GPU execution fails.
 - Use the CPU result as the reference for difference masks, region coordinates and PNG/CSV output. Adopt GPU compute only if it improves total time for representative large 300/600 DPI drawing pairs while preserving those results. Record peak memory use alongside timings.
 
-**Acceptance checks.** Compare 0.16.3 and the optimized build with the same files, settings and machine. Check that 100% previews stop redrawing at rest, high zoom recovers fine line detail, and the reader stays responsive while a background job runs. Record median and 95th-percentile interaction latency, total comparison time and peak memory. Verify that cancellation leaves source files intact and that project reopening and export still pass.
+**Acceptance checks.** Compare 0.17.0 and the optimized build with the same files, settings and machine. Check that 100% previews stop redrawing at rest, high zoom recovers fine line detail, and the reader stays responsive while a background job runs. Record median and 95th-percentile interaction latency, total comparison time and peak memory. Verify that cancellation leaves source files intact and that project reopening and export still pass.
 
 All processing and measurement run locally. Publish only synthetic or authorized public fixtures and results. Prefer MIT or Apache-2.0 for new dependencies and run the project's license checks on added crates, enabled backends and distributed dependencies before shipping.

@@ -19,12 +19,12 @@ The desktop build targets **Windows x64**. Run the commands below from the repos
 
 ## Prepare the checkout
 
-To reproduce the source of the public release, select tag `v0.16.3` after cloning. Use the default checkout for development.
+To reproduce the source of the public release, select tag `v0.17.0` after cloning. Use the default checkout for development.
 
 ```powershell
 git clone https://github.com/luxoep/JerrivellPDF.git
 Set-Location JerrivellPDF
-# Optional: git switch --detach v0.16.3
+# Optional: git switch --detach v0.17.0
 npm.cmd ci
 npm.cmd run setup:pdfium
 cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml
@@ -87,7 +87,7 @@ Maintainers can use `scripts/package-release.ps1` after the release checks pass 
 
 ## Test scope and troubleshooting
 
-The standard native checks avoid sending physical print jobs. To exercise print rasterization explicitly, run `node tests/native-printing.mjs --raster-only`. Some optional browser and independent PDF checks in `tests/` need Python, a browser, pypdf, Pillow or Poppler on the development machine. See [release validation](EDITING-0.16.3.md#validation) for the checks recorded for the tagged release.
+The standard native checks avoid sending physical print jobs. To exercise print rasterization explicitly, run `node tests/native-printing.mjs --raster-only`. Some optional browser and independent PDF checks in `tests/` need Python, a browser, pypdf, Pillow or Poppler on the development machine. See [release validation](WORKSPACE-0.17.0.md#validation) for the checks recorded for the tagged release.
 
 | Symptom | Check |
 | --- | --- |

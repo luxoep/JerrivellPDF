@@ -196,7 +196,9 @@ export function OriginalContentEditor(props: OriginalContentEditorProps) {
   const geometryFields: { key: keyof GeometryDraft; label: string }[] = [
     { key: 'x', label: t('左边距', 'Left') }, { key: 'y', label: t('上边距', 'Top') }, { key: 'width', label: t('宽度', 'Width') }, { key: 'height', label: t('高度', 'Height') },
   ];
-  const filtered = props.objects.filter(item => filter === 'all' || item.kind === filter);
+  const [listOpen, setListOpen] = useState(false);
+  const [listLimit, setListLimit] = useState(50);
+  const filtered = listOpen ? props.objects.filter(item => filter === 'all' || item.kind === filter) : [];
   const kindName = (kind: ContentObject['kind']) => kind === 'text' ? t('文字', 'Text') : kind === 'image' ? t('图片', 'Image') : kind === 'path' ? t('矢量线条与形状', 'Vector paths') : t('其他内容', 'Other content');
   const editPixels = () => void execute(async () => {
     if (!props.page || !object || object.kind !== 'image' || !object.editable || object.deleted) return;
@@ -229,19 +231,26 @@ export function OriginalContentEditor(props: OriginalContentEditorProps) {
       {props.onEraseMode && <label className="oc-erase-mode"><input type="checkbox" checked={Boolean(props.eraseMode)} disabled={blocked} onChange={event=>props.onEraseMode?.(event.target.checked)}/>{t('点击删除整个对象','Click to delete an object')}</label>}
       {object?.kind === 'image' && <button className="oc-action oc-wide" disabled={!canEdit || !props.page} onClick={editPixels}>{t('图片裁切 / 橡皮擦','Image crop / Eraser')}</button>}
     </div>
-    <div className="oc-scroll">{props.onEditLines && <section className="oc-section"><button className="oe-action wide" disabled={blocked} onClick={props.onEditLines}><FileText size={14}/>{t('文字行排版与修改后预览', 'Text-line formatting and result preview')}</button><p className="oc-note">{t('文字行工具提供字距、对齐、装饰线与目标框；保留可搜索的 PDF 文字。', 'The line tool provides spacing, alignment, decoration strokes and a target frame while retaining searchable PDF text.')}</p></section>}
+    <div className="oc-scroll">{props.onEditLines && <section className="oc-section">
+        <button className="oe-action wide oc-line-launch" disabled={blocked} onClick={props.onEditLines}><FileText size={14}/>
+          {object?.kind === 'text' ? t('编辑所在文字行', 'Edit selected line') : t('文字行排版', 'Text lines')}</button>
+      </section>}
       {(props.onExtractFeature || props.onEraseRegions) && <section className="oc-section oc-region-actions">
         {props.onExtractFeature && <button className="oe-action" disabled={blocked} onClick={props.onExtractFeature}><Scissors size={15}/>{t('提取或剪切特征','Extract or cut feature')}</button>}
         {props.onEraseRegions && <button className="oe-action" disabled={blocked} onClick={props.onEraseRegions}><Eraser size={15}/>{t('页面局部擦除','Erase page regions')}</button>}
       </section>}
-      <section className="oc-section"><div className="oc-section-heading"><h3>{t('本页原有对象', 'Original page objects')}</h3><button disabled={blocked} onClick={props.onRefresh} aria-label={t('重新读取原有对象', 'Refresh original objects')}><RefreshCw size={13}/></button></div>
+      <section className="oc-section"><div className="oc-section-heading"><button className="object-list-toggle" aria-expanded={listOpen} onClick={() => { setListOpen(!listOpen); setListLimit(50); }}>
+          {listOpen ? '▾' : '▸'} {t('对象列表','Object list')} · {props.objects.length}</button><button disabled={blocked} onClick={props.onRefresh} aria-label={t('重新读取原有对象', 'Refresh original objects')}><RefreshCw size={13}/></button></div>
         {props.loading && <p className="oc-status" role="status"><LoaderCircle className="spin" size={14}/>{t('正在读取原有内容…', 'Reading original content…')}</p>}
         {props.error && <p className="oc-error" role="alert"><CircleAlert size={14}/>{props.error}</p>}
         {!props.loading && !props.error && !props.objects.length && <p className="oc-note">{t('未找到可列出的页面对象。扫描图片中的文字需要 OCR；轮廓字与嵌套内容不能按普通文字修改。', 'No page objects were listed. Text in scans requires OCR; outlined text and nested content cannot be edited as ordinary text.')}</p>}
-        <div className="oc-object-list" aria-label={t('原有对象列表', 'Original object list')}>{filtered.map(item => <button key={`${item.objectIndex}:${item.fingerprint}`} className={`${contentObjectId(item) === props.selectedId ? 'selected' : ''} ${item.deleted ? 'oc-deleted' : ''}`} disabled={blocked} aria-pressed={contentObjectId(item) === props.selectedId} onClick={() => props.onSelect(contentObjectId(item))}>
+        {!object && !listOpen && !blocked && !!props.objects.length && <p className="oc-note">{t('单击页面内容编辑，双击文字编辑整行。', 'Click an object to edit it. Double-click text for the whole line.')}</p>}
+        {listOpen && <><div className="oc-object-list" aria-label={t('原有对象列表', 'Original object list')}>{filtered.slice(0, listLimit).map(item => <button key={`${item.objectIndex}:${item.fingerprint}`} className={`${contentObjectId(item) === props.selectedId ? 'selected' : ''} ${item.deleted ? 'oc-deleted' : ''}`} disabled={blocked} aria-pressed={contentObjectId(item) === props.selectedId} onClick={() => props.onSelect(contentObjectId(item))}>
           {item.kind === 'image' ? <ImagePlus size={15}/> : <FileText size={15}/>}<span><b>{kindName(item.kind)} {item.objectIndex + 1}{item.deleted && ` · ${t('已删除', 'Deleted')}`}</b><small>{item.kind === 'text' ? item.text || item.originalText || t('空文字对象', 'Empty text object') : item.reason || (item.kind === 'image' ? t('页面图像', 'Page image') : item.kind === 'path' ? t('选择后可删除整个对象', 'Select to delete the whole path') : t('暂不支持修改', 'Editing unavailable'))}</small></span>{!item.editable && <CircleAlert size={12}/>}</button>)}</div>
         {!props.loading && filter === 'image' && !filtered.length && <p className="oc-note">{t('本页没有独立图片对象。文字和线条可在对应图层删除。','No standalone images on this page. Use the text or vector layer to remove objects.')}</p>}
         <p className="oc-note">{t(`显示 ${filtered.length} 个对象 / 页面共 ${props.totalObjects ?? props.objects.length} 个。`, `${filtered.length} objects listed / ${props.totalObjects ?? props.objects.length} on the page.`)}{props.truncated && ' ' + t('对象较多，列表已截断。', 'The object list was truncated.')}</p>
+        {filtered.length > listLimit && <button className="oc-action oc-wide" onClick={() => setListLimit(limit => limit + 50)}>{t('显示更多', 'Show more')}</button>}
+        </>}
         {props.warnings?.map((warning, index) => <p key={index} className="oc-note oc-warning">{warning}</p>)}
       </section>
       {object && draft && <section className="oc-section oc-properties"><div className="oc-section-heading"><h3>{kindName(object.kind)} {object.objectIndex + 1}</h3>{sourceEdit && <span>{t('已有修改', 'Modified')}</span>}</div>
@@ -264,11 +273,11 @@ export function OriginalContentEditor(props: OriginalContentEditorProps) {
           <p className="oc-note">{t('保留原字体时，新增字符可能不在原字体子集中。遇到缺字提示，请选择允许嵌入的本机字体；更换字体可能改变文字宽度。', 'With the original font, added characters may be absent from its subset. If glyphs are missing, choose an embeddable installed font; changing fonts may alter text width.')}</p>
         </div>}
         {object.kind === 'image' && <button className="oc-action oc-wide" disabled={!canEdit} onClick={() => void replaceImage()}><ImagePlus size={14}/>{t('替换图片，保留位置', 'Replace image, keep placement')}</button>}
-        {object.editable && object.kind !== 'path' && <><h4>{t('精确位置与尺寸（mm）', 'Exact position and size (mm)')}</h4><div className="oc-fields">{geometryFields.map(field => <label key={field.key} className="oc-field"><span>{field.label}</span><input aria-label={`${field.label} mm`} type="number" step="0.1" min={field.key === 'width' || field.key === 'height' ? '0.01' : '0'} value={draft.geometry[field.key]} disabled={!canEdit} onChange={event => setDraft({ ...draft, geometry: { ...draft.geometry, [field.key]: event.target.value }, geometryChanged: true })}/></label>)}</div>
+        {object.editable && object.kind !== 'path' && <details className="oc-advanced"><summary>{t('精确位置与尺寸（mm）', 'Exact position and size (mm)')}</summary><div className="oc-fields">{geometryFields.map(field => <label key={field.key} className="oc-field"><span>{field.label}</span><input aria-label={`${field.label} mm`} type="number" step="0.1" min={field.key === 'width' || field.key === 'height' ? '0.01' : '0'} value={draft.geometry[field.key]} disabled={!canEdit} onChange={event => setDraft({ ...draft, geometry: { ...draft.geometry, [field.key]: event.target.value }, geometryChanged: true })}/></label>)}</div>
           <p className="oc-note">{object.kind === 'text' ? t('未设定边界框时，文字内容或字号修改使用自然宽度。已有位置/尺寸修改会继续保留；调整宽高会缩放对象外形，请检查相邻内容。', 'Without explicit bounds, text or font-size changes use natural width. Existing placement/size edits are retained; changing dimensions scales the object, so inspect neighboring content.') : t('替换图片保持原边界框，可能改变图片比例。可在此精确调整。', 'Replacing an image retains its bounds and may alter its aspect ratio. Adjust the dimensions here if needed.')}</p>
           {(object.kind === 'image' || draft.geometryChanged) && <button className="oc-action primary oc-wide" disabled={!canEdit} onClick={() => void apply()}><Check size={14}/>{t('应用位置与尺寸', 'Apply position and size')}</button>}
           {object.kind === 'text' && sourceEdit?.bounds && <><button className="oc-action oc-wide" disabled={!canEdit} onClick={() => void clearBounds()}><RotateCcw size={13}/>{t('清除手动位置与尺寸', 'Clear manual placement and size')}</button><p className="oc-note">{t('保留文字和字体修改，恢复来源位置并采用当前文字的自然宽高。', 'Keeps text and font edits, restores source placement, and uses the current text’s natural dimensions.')}</p></>}
-        </>}
+        </details>}
         <div className="oc-button-row"><button className="oc-action" disabled={blocked || !sourceEdit} onClick={() => void restore()}><RotateCcw size={13}/>{t('恢复原始内容', 'Reset to original')}</button>{object.editable && <button className={`oc-action ${object.deleted ? '' : 'oc-danger'}`} disabled={blocked} onClick={() => void toggleDeleted()}>{object.deleted ? <RotateCcw size={13}/> : <Trash2 size={13}/>} {object.deleted ? t('恢复该对象', 'Restore object') : t('删除该对象', 'Delete object')}</button>}</div>
         <p className="oc-note">{t('删除可见对象不等于安全涂黑；隐藏数据、其他对象或历史信息不在此操作的清理保证内。', 'Deleting a visible object is not secure redaction; this operation does not guarantee removal of hidden data, other objects or history.')}</p>
       </section>}

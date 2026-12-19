@@ -796,6 +796,8 @@ impl<'a> PdfEngine<'a> {
                 .unwrap_or("source.pdf")
                 .to_string();
             documents.push(DocumentInfo { id: id.clone(), path: format!("memory://{id}/{file_name}"), file_name, page_count: count as u32, file_size: length, pages: info,
+                outline: super::outline::read(&document, count as u32),
+                protected: !matches!(document.permissions().security_handler_revision(), Ok(PdfSecurityHandlerRevision::Unprotected)),
                 warnings: vec!["此来源保存在可编辑项目内；PDF 导出不保留项目编辑结构。字体不随项目分发，异机编辑可能需要选择本机字体。".into()] });
             candidate.sources.insert(
                 id.clone(),

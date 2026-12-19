@@ -3,22 +3,22 @@
 
 An open-source PDF workspace for Windows x64. Read, edit, print and compare documents and mechanical drawings locally.
 
-[Download 0.16.3 for Windows x64](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.3) · [Quick start](docs/QUICK_START.md) · [English](#english) · [简体中文](#简体中文) · [All releases / 历史版本](https://github.com/luxoep/JerrivellPDF/releases)
+[Download 0.17.0 for Windows x64](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.17.0) · [Quick start](docs/QUICK_START.md) · [English](#english) · [简体中文](#简体中文) · [All releases / 历史版本](https://github.com/luxoep/JerrivellPDF/releases)
 
 ## English
 
 ### Download and open
 
 1. Save open projects and exit Jerrivell PDF before upgrading. If your PC needs [Microsoft Edge WebView2 Evergreen Runtime (x64)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/), install it first.
-2. Get `Jerrivell.PDF_0.16.3_x64-setup.exe` from the [stable release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.3). The installer is unsigned. [Check its SHA-256](PUBLICATION.md#english) against the release's `SHA256SUMS.txt`.
+2. Get `Jerrivell.PDF_0.17.0_x64-setup.exe` from the [stable release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.17.0). The installer is unsigned. [Check its SHA-256](PUBLICATION.md#english) against the release's `SHA256SUMS.txt`.
 3. Run the installer, open **Jerrivell PDF** from Start and press `Ctrl+O` to open a PDF. The installed app works without the development tools.
 
-### What's new in 0.16.3
+### What's new in 0.17.0
 
-- **Erase part of a page.** Choose **Erase page regions** from **Mark** or **Edit original**. **Clip images** keeps separate text and lines visible. **White cover** hides original text, lines and images on white paper. Move or resize individual selections before applying.
-- **Keep a clear page in view.** When an edit regenerates the same sheet, the reader keeps its previous frame until the new image is ready. Clicking an object selects it without switching to a drag preview.
-- **Work with dense drawings.** The editor reuses text analysis across objects on a page and prepares one temporary page for each drag preview.
-- **Keep the original page number.** Erasing, cutting or replacing one page keeps it under the original document in the sidebar. The source count follows undo and redo. Projects saved in this version retain that grouping when reopened.
+- **Navigate a long PDF.** Files with usable bookmarks open in **Outline**. Filter headings or switch to **Pages** for thumbnails. The smaller toolbar leaves more room for the drawing.
+- **Stamp while marking.** With **Mark** active, open **Stamp**, place the stamp, move it and choose **Resume marking**. You can even finish a polyline you started before stamping.
+- **Edit on the page.** In **Edit original**, click text to edit an object or double-click to edit the line. Expand **Object list** for hard-to-reach objects. Line edits retain editable stamps and marks.
+- **Return to a document.** Press `Ctrl+Shift+T` to reopen a closed tab or `Ctrl+H` for history. When closing an edited file, choose **Keep local draft and close** to retain its editable contents. [Workspace guide](docs/WORKSPACE-0.17.0.md)
 
 **Privacy.** Clipping, white covers and cuts can leave text searchable and other content recoverable. Never rely on these tools to redact confidential data. [Editing guide and limitations](docs/EDITING-0.16.3.md)
 
@@ -37,6 +37,7 @@ Use **Save project** (`Ctrl+Shift+S`) to continue editing a `.jvp`. Use **Save c
 
 ### Documentation
 
+- [Workspace and recovery](docs/WORKSPACE-0.17.0.md) · [Validation](docs/WORKSPACE-0.17.0.md#validation) · [Region editing](docs/EDITING-0.16.3.md)
 - [Quick start](docs/QUICK_START.md) · [Build from source](docs/BUILDING.md) · [Roadmap](docs/ROADMAP.md) · [CPU and GPU acceleration plan](docs/ROADMAP.md#next-optimization--cpu-and-gpu-acceleration)
 - [Release history](docs/RELEASES.md) · [0.16.2 colors and text spacing](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.2) · [0.16.1 selection fixes](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.1) ([notes](docs/RELEASE_NOTES.md), [validation](docs/VALIDATION.md))
 - [Publication and asset provenance](PUBLICATION.md) · [Licenses and notices](THIRD_PARTY_NOTICES.md) · [Source history](https://github.com/luxoep/JerrivellPDF/commits/main/)
@@ -52,15 +53,15 @@ Jerrivell PDF 是面向日常文档和机械图纸的 Windows x64 开源 PDF 工
 ### 下载并打开
 
 1. 升级前保存已打开的项目并退出应用。如果电脑缺少 [Microsoft Edge WebView2 Evergreen Runtime（x64）](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)，请先安装。
-2. 从 [0.16.3 稳定版发布页](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.3) 下载 `Jerrivell.PDF_0.16.3_x64-setup.exe`。安装包尚未签名，请对照同一发布页的 `SHA256SUMS.txt` [校验 SHA-256](PUBLICATION.md#简体中文)。
+2. 从 [0.17.0 稳定版发布页](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.17.0) 下载 `Jerrivell.PDF_0.17.0_x64-setup.exe`。安装包尚未签名，请对照同一发布页的 `SHA256SUMS.txt` [校验 SHA-256](PUBLICATION.md#简体中文)。
 3. 运行安装包，从开始菜单打开 **Jerrivell PDF**，按 `Ctrl+O` 打开 PDF。使用安装版无需配置开发工具。
 
-### 0.16.3 更新内容
+### 0.17.0 更新内容
 
-- **局部擦除。** 从「标记」或「编辑原文」进入「页面局部擦除」。需要保留独立文字和线条时选「裁掉图片内容」。白纸上的文字、线条和图片都要遮住时选「白底覆盖」。应用前可单独移动每个选区、调整大小。
-- **减少编辑闪屏。** 修改同一页并重新生成画面时，阅读器保留上一帧，等新图准备好再切换。单击选中原有对象时，页面不会切换到拖动预览。
-- **优化复杂图纸编辑。** 检查同页对象时复用文字解析结果。拖动预览的多个图层共用一份临时页面。
-- **保留来源页码。** 局部擦除、剪切或替换页面后，左栏仍将它归在原文档下。撤销和重做会同步更新来源计数。用本版保存项目，重开时也会保留分组。
+- **长文档按目录阅读。** 有可用书签时自动展开「目录」，可按标题筛选。切换到「页面」查看缩略图。顶部工具区已收紧，给图纸留出更多空间。
+- **边标记边盖章。** 在「标记」中打开「图章」，放置并移动后点「继续标记」。画到一半的折线也能接着画。
+- **在页面上改文字。** 进入「编辑原文」，单击文字修改对象，双击编辑所在行。难以点选的内容可从「对象列表」选择。修改文字行后图章和标记仍可单独编辑。
+- **快速恢复。** 按 `Ctrl+Shift+T` 重开上次关闭的文档，按 `Ctrl+H` 查看历史记录。关闭有修改的文档时，选「保留本机草稿并关闭」可留存可编辑内容。[工作区指南](docs/WORKSPACE-0.17.0.md#简体中文)
 
 **保密提醒。** 裁掉图片内容、白底覆盖和剪切特征后，原文字仍可能被搜索，其他内容也可能恢复。请勿用这些功能做保密脱敏。[操作说明与限制](docs/EDITING-0.16.3.md#简体中文)
 
@@ -79,6 +80,7 @@ Jerrivell PDF 是面向日常文档和机械图纸的 Windows x64 开源 PDF 工
 
 ### 文档入口
 
+- [工作区与恢复](docs/WORKSPACE-0.17.0.md#简体中文) · [验证记录](docs/WORKSPACE-0.17.0.md#验证) · [局部编辑](docs/EDITING-0.16.3.md#简体中文)
 - [快速开始](docs/QUICK_START.zh-CN.md) · [从源码构建](docs/BUILDING.zh-CN.md) · [路线图](docs/ROADMAP.zh-CN.md) · [CPU 与 GPU 加速规划](docs/ROADMAP.zh-CN.md#下一步优化--cpu-与-gpu-加速)
 - [版本索引](docs/RELEASES.zh-CN.md) · [0.16.2 背景颜色与原有字距](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.2) · [0.16.1 选区修复](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.1)（[说明](docs/RELEASE_NOTES.zh-CN.md)、[验证](docs/VALIDATION.zh-CN.md)）
 - [发布材料与来源](PUBLICATION.md) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码提交记录](https://github.com/luxoep/JerrivellPDF/commits/main/)

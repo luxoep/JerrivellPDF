@@ -62,7 +62,10 @@ export interface SourcePage {
   rotation: number;
 }
 
+export interface OutlineEntry { title: string; depth: number; pageIndex: number | null }
 export interface DocumentInfo {
+  outline?: OutlineEntry[];
+  protected?: boolean;
   id: string;
   path: string;
   fileName: string;

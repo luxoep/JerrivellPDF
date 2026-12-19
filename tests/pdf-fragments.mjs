@@ -51,3 +51,23 @@ assert.equal(restored[0].pageIndex,0);
 assert.deepEqual(plain(navigation.projectPages(restored).map(page=>page.id)).slice(2),plain(archived.slice(2).map(page=>page.id)));
 assert.equal(navigation.restoreWorkspacePages([{...original,id:'jv-src1-1-9999-2'}],randomUUID)[0].sourcePageIndex,undefined);
 console.log('PASS: independent/combined/freeform fragments, tray identity/name preservation, reorder, atomic capacity, drop bounds and live multi-PDF names with identical filenames');
+
+// Destinations are zero-based source positions, never stale workspace indices.
+{
+  const tabs = await load('../src/documentTabs.ts');
+  const source = { id: 'manual', outline: [
+    { title: 'Manual', pageIndex: null, depth: 0 }, { title: 'One', pageIndex: 0, depth: 1 },
+    { title: 'Two', pageIndex: 1, depth: 1 }, { title: 'Missing', pageIndex: 4, depth: 0 },
+  ] };
+  const page = (i, id) => ({ id, documentId: 'manual', sourceName: 'manual.pdf', pageIndex: i });
+  const pages = [{ ...page(0, 'edited'), documentId: 'derived', sourceDocumentId: 'manual', sourcePageIndex: 1 },
+    page(0, 'first'), page(0, 'copy')];
+  const rows = entries => plain(navigation.workspaceOutline(entries, [source]).map(({title, index}) => [title, index]));
+  assert.equal(tabs.workspaceSnapshot(pages, [source], 'Manual').panel, 'outline');
+  assert.equal(tabs.workspaceSnapshot(pages, [], 'Manual').panel, 'pages');
+  assert.deepEqual(rows(pages), [['Manual', null], ['One', 1], ['Two', 0]]);
+  assert.deepEqual(rows(pages.slice(1)), [['Manual', null], ['One', 0]]);
+  assert.deepEqual(rows([page(3, 'other')]), []);
+  assert.deepEqual(rows([...pages, { ...page(0, 'new'), documentId: 'different' }])[0], ['manual.pdf', null]);
+  console.log('PASS: automatic outline, nested headings, replaced, copied, deleted and reordered source pages');
+}

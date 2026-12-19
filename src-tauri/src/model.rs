@@ -296,6 +296,14 @@ pub struct PageInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OutlineEntry {
+    pub title: String,
+    pub depth: u8,
+    pub page_index: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DocumentInfo {
     pub id: String,
     pub path: String,
@@ -303,6 +311,10 @@ pub struct DocumentInfo {
     pub page_count: u32,
     pub file_size: u64,
     pub pages: Vec<PageInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outline: Vec<OutlineEntry>,
+    #[serde(default)]
+    pub protected: bool,
     pub warnings: Vec<String>,
 }
 

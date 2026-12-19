@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-import type { WorkspacePage } from './types';
+import type { DocumentInfo, WorkspacePage } from './types';
 
 export interface WorkspaceDocument { id: string; name: string; pages: number; firstPageId: string }
 /** Derive from the current history entry so imports, copies, deletion and undo stay live. */
@@ -50,4 +50,38 @@ export function restoreWorkspacePages(pages: WorkspacePage[], nextId: () => stri
     if (!groups.has(key)) groups.set(key, 'group-' + id);
     return { ...page, id, sourceDocumentId: groups.get(key), sourcePageIndex: Number(match[2]) };
   });
+}
+
+export type OutlineRow = { id: string; title: string; depth: number; index: number | null };
+// Targets follow logical source positions, even when an edit replaces the backing PDF.
+export function workspaceOutline(pages: WorkspacePage[], sources: DocumentInfo[]): OutlineRow[] {
+  if (!sources.some(source => source.outline?.length)) return [];
+  const byId = new Map(sources.map(source => [source.id, source.outline]));
+  const groups = new Map<string, { name: string; outline: DocumentInfo['outline']; targets: Map<number, number> }>();
+  pages.forEach((page, index) => {
+    const { sourceDocumentId: id, sourcePageIndex: original } = sourcePosition(page);
+    let group = groups.get(id);
+    if (!group) {
+      group = { name: page.sourceName, outline: byId.get(id), targets: new Map() };
+      groups.set(id, group);
+    }
+    if (!group.outline?.length && byId.get(page.documentId)?.length) group.outline = byId.get(page.documentId);
+    if (!group.targets.has(original)) group.targets.set(original, index);
+  });
+  const rows: OutlineRow[] = [];
+  for (const [id, { name, outline, targets }] of groups) {
+    if (!outline?.length) continue;
+    const kept: OutlineRow[] = [];
+    const offset = groups.size > 1 ? 1 : 0;
+    // Keep a heading without a local target only when children survive a page deletion.
+    for (let i = outline.length - 1; i >= 0; i--) {
+      const item = outline[i], depth = offset + item.depth;
+      const index = item.pageIndex == null ? null : targets.get(item.pageIndex) ?? null;
+      if (index !== null || kept[kept.length - 1]?.depth > depth)
+        kept.push({ id: id + ':' + i, title: item.title, depth, index });
+    }
+    if (kept.length && offset) rows.push({ id, title: name, depth: 0, index: null });
+    rows.push(...kept.reverse());
+  }
+  return rows;
 }

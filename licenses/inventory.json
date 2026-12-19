@@ -1,7 +1,7 @@
 {
   "scope": "All Cargo.lock registry entries and locally installed npm lock packages, including build/dev dependencies. An uncached lock entry is not proof that it ships in the Windows binary.",
-  "cargoLockSha256": "3308e9596aaba19e3f53e74d9dc4a99f7441d1b4bc98cd412d4bbd17ed49a8f3",
-  "npmLockSha256": "5862a5525d0c7249f52bd5fca3be706d6b59a3d6ed232323b17ac21ec50c0b77",
+  "cargoLockSha256": "dfaac2a30d906c76e2cc929de5f3fef95b8d50b3e84cd04235f0f7c827cefb63",
+  "npmLockSha256": "a73ac6633fe0c9c9826a4609ffe86e4f1b20ceedd21b95f076a95703801d17c9",
   "cargo": [
     {
       "name": "adler2",

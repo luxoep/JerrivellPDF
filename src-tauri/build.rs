@@ -15,6 +15,7 @@ fn main() {
             "list_system_fonts",
             "print_document",
             "open_document",
+            "recovery_project",
             "save_editable_project",
             "load_editable_project",
             "render_page",

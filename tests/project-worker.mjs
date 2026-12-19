@@ -116,7 +116,36 @@ try {
   assert.equal(digest((await invoke('render_page', { page: api.pageReference(result.workspace[1]), targetWidth: 600 })).dataUrl), digest(before.dataUrl),
     'Closing another tab must retain every source referenced by the surviving project');
   await invoke('get_image_asset', { assetId: image.id });
-  const summary = { status: 'PASS', executable, portableSources: true, generatedPages: true, pageOrderAndRotation: true,
+  // Small local outline with a direct destination, a GoTo action and an
+  // external action. Only the two in-document targets should be reported.
+  const manual = join(output, 'outline.pdf');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R >>',
+    '<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>',
+    ...Array(2).fill('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>'),
+    '<< /Type /Outlines /First 6 0 R /Last 8 0 R /Count 3 >>',
+    '<< /Title (Section) /Parent 5 0 R /First 7 0 R /Last 7 0 R /Count 1 /Next 8 0 R /Dest [3 0 R /Fit] >>',
+    '<< /Title (Details) /Parent 6 0 R /A << /S /GoTo /D [4 0 R /Fit] >> >>',
+    '<< /Title (Outside) /Parent 5 0 R /Prev 6 0 R /A << /S /URI /URI (https://example.invalid) >> >>',
+  ];
+  let data = '%PDF-1.4\n', offsets = '0000000000 65535 f \n';
+  objects.forEach((object, i) => {
+    offsets += String(data.length).padStart(10, '0') + ' 00000 n \n';
+    data += (i + 1) + ' 0 obj\n' + object + '\nendobj\n';
+  });
+  const start = data.length, count = objects.length + 1;
+  data += 'xref\n0 ' + count + '\n' + offsets + 'trailer\n<< /Root 1 0 R /Size ' + count + ' >>\nstartxref\n' + start + '\n%%EOF\n';
+  await writeFile(manual, data);
+  const book = await invoke('open_document', { path: manual });
+  assert.equal(book.protected, false);
+  assert.deepEqual(book.outline, [{ title: 'Section', pageIndex: 0, depth: 0 }, { title: 'Details', pageIndex: 1, depth: 1 }]);
+  const bookPath = join(output, 'outline.jvp');
+  const bookPages = book.pages.map(({width, height, index}) => ({ documentId: book.id, id: 'manual-' + index,
+    pageIndex: index, width, height, rotation: 0, sourceName: book.fileName, overlays: [] }));
+  await invoke('save_editable_project', {path: bookPath, pages: bookPages, title: book.fileName});
+  const bookProject = await invoke('load_editable_project', { path: bookPath });
+  assert.deepEqual(bookProject.documents[0].outline, book.outline);
+  const summary = { localOutlineAndProjectRoundTrip: true, status: 'PASS', executable, portableSources: true, generatedPages: true, pageOrderAndRotation: true,
     textAndLeaderSemantics: true, stagedAssetSave: true, restoredLiveImageCache: true, failedLoadPreservesSession: true,
     sourceIndependentRestore: true, ordinaryPdfExport: true, sourceUnchangedBeforeRemovingTestCopy: true,
     successfulLoadPreservesOtherTabs: true, atomicSourceRetention: true, survivingTabRendersAfterClose: true, reusableImagesRetained: true };

@@ -7,7 +7,7 @@ export type ReaderViewState = { anchor: ViewAnchor | null; atStart: boolean };
 export type WorkspaceSnapshot = {
   history: DocumentHistory; sources: DocumentInfo[]; activeId: string; selection: Set<string>;
   title: string; savedSignature: string; savedPath: string; projectPath: string;
-  zoom: ViewerZoom; panel: 'pages' | 'search'; rangeInput: string;
+  zoom: ViewerZoom; panel: 'pages' | 'outline' | 'search'; rangeInput: string;
   query: string; searchResults: WorkspaceMatch[]; searchError: string; searchedQuery: string;
   view: ReaderViewState | null;
 };
@@ -33,7 +33,7 @@ export function snapshotDirty(snapshot: WorkspaceSnapshot): boolean {
 export function workspaceSnapshot(pages: WorkspacePage[], sources: DocumentInfo[], title: string, projectPath = ''): WorkspaceSnapshot {
   return { history: { entries: [pages], cursor: 0 }, sources, title, projectPath,
     savedSignature: documentSignature(pages), savedPath: '', activeId: pages[0]?.id ?? '', selection: new Set(),
-    zoom: 'fit', panel: 'pages', rangeInput: '', query: '', searchResults: [], searchError: '', searchedQuery: '', view: null };
+    zoom: 'fit', panel: sources.some(source => source.outline?.some(row => row.pageIndex != null)) ? 'outline' : 'pages', rangeInput: '', query: '', searchResults: [], searchError: '', searchedQuery: '', view: null };
 }
 /** Undo and redo entries also keep their source documents alive. */
 export function retainedDocumentIds(tabs: DocumentTab[]): string[] {

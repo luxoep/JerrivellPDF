@@ -33,6 +33,7 @@ let active;
 const react = {
   useState(initial) { const host = active, slot = host.cursor++; if (!(slot in host.slots)) host.slots[slot] = typeof initial === 'function' ? initial() : initial; return [host.slots[slot], value => { host.slots[slot] = typeof value === 'function' ? value(host.slots[slot]) : value; }]; },
   useRef(initial) { const host = active, slot = host.cursor++; return host.slots[slot] ??= { current: initial }; },
+  useMemo(factory) { return factory(); },
   useEffect(effect, deps) { const host = active, slot = host.cursor++, previous = host.effects[slot]; if (!previous || deps.some((value, index) => value !== previous.deps[index])) host.pending.push(() => { previous?.cleanup?.(); host.effects[slot] = { deps, cleanup: effect() }; }); },
 };
 const jsx = { jsx: (type, props, key) => ({ type, props, key }), jsxs: (type, props, key) => ({ type, props, key }), Fragment: 'fragment' };

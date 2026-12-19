@@ -18,6 +18,7 @@ mod erase_regions;
 mod export;
 mod image_edit;
 mod operations;
+mod outline;
 mod preview;
 mod project;
 mod selection;
@@ -220,6 +221,8 @@ impl<'a> PdfEngine<'a> {
             page_count: count as u32,
             file_size,
             pages,
+            outline: outline::read(&document, count as u32),
+            protected: !matches!(document.permissions().security_handler_revision(), Ok(PdfSecurityHandlerRevision::Unprotected)),
             warnings,
         };
         self.sources.insert(

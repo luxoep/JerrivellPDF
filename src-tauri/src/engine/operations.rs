@@ -44,7 +44,7 @@ impl<'a> PdfEngine<'a> {
         }
         let id = format!("generated-{}-{}", std::process::id(), self.next_id);
         self.next_id += 1;
-        let info = DocumentInfo { id: id.clone(), path: format!("memory://{id}/{name}"), file_name: name.into(), page_count: count as u32, file_size: size, pages,
+        let info = DocumentInfo { id: id.clone(), path: format!("memory://{id}/{name}"), file_name: name.into(), page_count: count as u32, file_size: size, pages, outline: Vec::new(), protected: false,
             warnings: vec!["生成页只存在当前工作区中，请保存 PDF 副本。裁剪和文字行应用会固化该页当前内容，可撤销返回原方案。".into()] };
         self.sources.insert(
             id,

@@ -1,9 +1,11 @@
 <!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
 # Jerrivell PDF releases
 
-[简体中文](RELEASES.zh-CN.md) · [0.16.3 editing guide](EDITING-0.16.3.md) · [0.16.3 validation](EDITING-0.16.3.md#validation)
+[简体中文](RELEASES.zh-CN.md) · [0.17.0 workspace guide](WORKSPACE-0.17.0.md) · [0.17.0 validation](WORKSPACE-0.17.0.md#validation)
 
 Get the Windows x64 installer, corresponding source and other release files from the release for your version. Each archived release retains the license it shipped with. [Latest release](https://github.com/luxoep/JerrivellPDF/releases/latest) · [How to verify a download](../PUBLICATION.md#english)
+
+**0.17.0** opens usable outlines automatically. Mark and stamp together, double-click original text for line edits, and restore closed files or saved drafts from the home screen. [Workspace guide](WORKSPACE-0.17.0.md)
 
 **0.16.3** brings adjustable selections to **Erase page regions** in **Mark** and **Edit original**. Choose between clipping images and covering original content in white. The reader retains the page during same-sheet edits, and the editor avoids parsing the text layer for each object. [Editing guide and limitations](EDITING-0.16.3.md)
 
@@ -11,7 +13,8 @@ Get the Windows x64 installer, corresponding source and other release files from
 
 | Version | Downloads | License for the project's own code in this release |
 | --- | --- | --- |
-| **0.16.3** | [Release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.3) | MIT OR Apache-2.0 |
+| **0.17.0** | [Release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.17.0) | MIT OR Apache-2.0 |
+| 0.16.3 | [Release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.3) | MIT OR Apache-2.0 |
 | 0.16.2 | [Release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.2) | MIT OR Apache-2.0 |
 | 0.16.1 | [Release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.1) | MIT OR Apache-2.0 |
 | 0.16.0 | [Release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.16.0) | MIT OR Apache-2.0 |

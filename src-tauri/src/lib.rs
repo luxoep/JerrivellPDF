@@ -7,6 +7,7 @@ mod fonts;
 mod model;
 #[cfg(windows)]
 mod printing;
+mod recovery;
 mod startup;
 #[cfg(windows)]
 mod window_style;
@@ -569,6 +570,7 @@ pub fn run() {
             list_system_fonts,
             print_document,
             open_document,
+            recovery::recovery_project,
             save_editable_project,
             load_editable_project,
             render_page,

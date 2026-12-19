@@ -30,17 +30,17 @@ export function MarkPreview({ mark, color, opacity, selectionGuide = false }: { 
 }
 
 interface PathGesture { points: MarkPoint[]; bounds: DOMRect; settings: MarkSettings }
-export function MarkLayer({ settings, pageWidth, pageHeight, disabled, onBegin, onComplete, selectionGuide = false }: {
+export function MarkLayer({ settings, pageWidth, pageHeight, disabled, onBegin, onComplete, paused = false, selectionGuide = false }: {
   settings: MarkSettings; pageWidth: number; pageHeight: number; disabled: boolean;
   onBegin: () => void; onComplete: (mark: MarkGeometry, settings: MarkSettings) => void;
-  selectionGuide?: boolean;
+  paused?: boolean; selectionGuide?: boolean;
 }) {
   const { t } = useI18n();
   const [preview, setPreview] = useState<MarkGeometry | null>(null);
   const gesture = useRef<(PathGesture & { pointer: number }) | null>(null);
   const path = useRef<PathGesture | null>(null);
   const latest = useRef({ disabled, pageWidth, pageHeight, onComplete });
-  latest.current = { disabled, pageWidth, pageHeight, onComplete };
+  latest.current = { disabled: disabled || paused, pageWidth, pageHeight, onComplete };
   const reset = () => { gesture.current = null; path.current = null; setPreview(null); };
   const finishPath = () => {
     const active = path.current;
@@ -52,7 +52,7 @@ export function MarkLayer({ settings, pageWidth, pageHeight, disabled, onBegin, 
   };
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
-      if (!gesture.current && !path.current) return;
+      if (latest.current.disabled || (!gesture.current && !path.current)) return;
       if ((event.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
       if (event.key === 'Escape') { event.preventDefault?.(); event.stopPropagation?.(); reset(); }
       else if (path.current && event.key === 'Enter') { event.preventDefault?.(); event.stopPropagation?.(); finishPath(); }
@@ -66,7 +66,9 @@ export function MarkLayer({ settings, pageWidth, pageHeight, disabled, onBegin, 
     window.addEventListener('keydown', keyboard, true);
     return () => window.removeEventListener('keydown', keyboard, true);
   }, []);
-  useEffect(() => { reset(); }, [disabled, settings.tool, pageWidth, pageHeight]);
+  // A panel resize or transient busy state must not throw away an unfinished polyline.
+  useEffect(() => { reset(); }, [settings.tool, pageWidth, pageHeight]);
+  useEffect(() => { if ((disabled || paused) && gesture.current) reset(); }, [disabled, paused]);
   const point = (event: { clientX: number; clientY: number }, bounds: DOMRect) => markPoint((event.clientX - bounds.left) / bounds.width, (event.clientY - bounds.top) / bounds.height);
   const pathPoint = (event: { clientX: number; clientY: number; shiftKey: boolean }, active: PathGesture) => constrainedMarkPoint(active.points.at(-1)!, point(event, active.bounds), active.settings.tool, event.shiftKey, pageWidth, pageHeight);
   const appendPoint = (active: PathGesture, next: MarkPoint) => {
@@ -74,7 +76,9 @@ export function MarkLayer({ settings, pageWidth, pageHeight, disabled, onBegin, 
     if (active.points.length < 2000 && Math.hypot((next.x - last.x) * active.bounds.width, (next.y - last.y) * active.bounds.height) >= 1) active.points.push(next);
   };
   const move = (event: PointerEvent<HTMLDivElement>) => {
+    if (paused || disabled) return;
     if (path.current) {
+      path.current.bounds = event.currentTarget.getBoundingClientRect();
       event.preventDefault(); event.stopPropagation();
       const active = path.current, next = pathPoint(event, active);
       setPreview(createMarkGeometry([...active.points, next], active.settings, pageWidth, pageHeight));
@@ -98,18 +102,18 @@ export function MarkLayer({ settings, pageWidth, pageHeight, disabled, onBegin, 
     if (!cancel && !disabled && mark) onComplete(mark, active.settings);
   };
   const activeSettings = path.current?.settings ?? gesture.current?.settings ?? settings;
-  return <div className={`mark-drawing-layer ${disabled ? 'disabled' : ''}`} role="group" aria-label={isMultiPointTool(settings.tool)
+  return <div className={`mark-drawing-layer ${disabled ? 'disabled' : ''}`} style={paused ? { pointerEvents: 'none' } : undefined} aria-hidden={paused} role="group" aria-label={isMultiPointTool(settings.tool)
     ? t('逐点点击绘制折线；双击或 Enter 完成，Backspace 撤回节点，Esc 取消', 'Click nodes; double-click or Enter to finish, Backspace removes the last node, Esc cancels')
     : t('在页面上拖动绘制标记；Esc 取消本次绘制', 'Drag on the page to draw a mark; Esc cancels the stroke')}
     onPointerDown={event => {
-      if (disabled || event.button !== 0 || gesture.current || settings.tool === 'select') return;
+      if (disabled || paused || event.button !== 0 || gesture.current || settings.tool === 'select') return;
       const bounds = event.currentTarget.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return;
       event.preventDefault(); event.stopPropagation();
       if (isMultiPointTool(settings.tool)) {
         if (event.detail >= 2) return;
         if (!path.current) { onBegin(); path.current = { points: [point(event, bounds)], bounds, settings: { ...settings } }; }
-        else appendPoint(path.current, pathPoint(event, path.current));
+        else { path.current.bounds = bounds; appendPoint(path.current, pathPoint(event, path.current)); }
         setPreview(createMarkGeometry(path.current.points, path.current.settings, pageWidth, pageHeight));
         return;
       }
@@ -117,7 +121,8 @@ export function MarkLayer({ settings, pageWidth, pageHeight, disabled, onBegin, 
       gesture.current = { pointer: event.pointerId, points: [point(event, bounds)], bounds, settings: { ...settings } };
     }}
     onDoubleClick={event => {
-      if (!path.current || disabled) return;
+      if (!path.current || disabled || paused) return;
+      path.current.bounds = event.currentTarget.getBoundingClientRect();
       event.preventDefault(); event.stopPropagation();
       appendPoint(path.current, pathPoint(event, path.current)); finishPath();
     }}

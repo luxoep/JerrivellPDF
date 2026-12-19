@@ -151,6 +151,7 @@ function MeasureField({ label, value, maximum, minimum = 0, extent, unit, onChan
 export function OverlayEditor(props: OverlayEditorProps) {
   const { t } = useI18n();
   const [tab, setLocalTab] = useState<Tab>(props.initialTab ?? 'text');
+  useEffect(() => { if (props.initialTab) setLocalTab(props.initialTab); }, [props.initialTab]);
   const setTab = (value: Tab) => { setLocalTab(value); props.onTabChange?.(value); };
   const [localFragments, setLocalFragments] = useState<PdfFragmentItem[]>([]);
   const fragments = props.fragments ?? localFragments;
@@ -212,6 +213,7 @@ export function OverlayEditor(props: OverlayEditorProps) {
   useEffect(() => { props.onTextStyleChange?.(textSource); }, [textSource, props.onTextStyleChange]);
   useEffect(() => {
     let cancelled = false;
+    if (tab !== 'text') return;
     if (!textSource.content.trim()) { setTextPreview(null); setTextPreviewError(''); return; }
     const timer = window.setTimeout(() => {
       void ensureFontReady(textSource.fontFamily, textSource.content, textSource.bold, textSource.italic).then(() => {
@@ -222,7 +224,7 @@ export function OverlayEditor(props: OverlayEditorProps) {
       }).catch(error => { if (!cancelled) { setTextPreview(null); setTextPreviewError(error instanceof Error ? error.message : 'TEXT_LAYOUT_LIMIT'); } });
     }, 160);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [textSource]);
+  }, [textSource, tab]);
   const loadTextSettings = (source: TextOverlaySource) => {
     setTab('text'); setText(source.content); setTextColor(source.color); setFontSize(source.fontSize); setBold(source.bold); setTextFont(source.fontFamily);
     setItalic(source.italic ?? false); setUnderline(source.underline ?? false); setStrikeout(source.strikeout ?? false);
@@ -236,8 +238,8 @@ export function OverlayEditor(props: OverlayEditorProps) {
   // those controls current so a later format change cannot restore an old size.
   useEffect(() => {
     cancelTextDraft();
-    if (selectedTextSource) loadTextSettings(selectedTextSource);
-  }, [selectedOverlay, selectedTextSource]);
+    if (selectedTextSource && (!props.initialTab || props.initialTab === 'text')) loadTextSettings(selectedTextSource);
+  }, [selectedOverlay, selectedTextSource, props.initialTab]);
   const [stampTitle, setStampTitle] = useState('');
   const [stampSubtitle, setStampSubtitle] = useState('');
   const [stampShape, setStampShape] = useState<StampShape>('round');
@@ -372,7 +374,7 @@ export function OverlayEditor(props: OverlayEditorProps) {
     return () => { alive.current = false; releaseBusy.current?.(); };
   }, []);
   useEffect(() => {
-    if (!props.overlays.some(item => item.id === selectedOverlay)) setSelectedOverlay(props.overlays.at(-1)?.id ?? '');
+    if (props.selectedId === undefined && !props.overlays.some(item => item.id === selectedOverlay)) setSelectedOverlay(props.overlays.at(-1)?.id ?? '');
   }, [props.overlays, selectedOverlay]);
 
   const execute = async (task: () => Promise<void>) => {
@@ -481,16 +483,17 @@ export function OverlayEditor(props: OverlayEditorProps) {
   });
 
   const stampPreview = useMemo(() => {
-    if (!stampTitle.trim()) return null;
+    if (tab !== 'stamp' || stampMode !== 'create' || !stampTitle.trim()) return null;
     try { return createStampPng(stampTitle.trim(), stampSubtitle.trim(), stampColor, stampShape, stampFont); }
     catch { return null; }
-  }, [stampTitle, stampSubtitle, stampColor, stampShape, stampFont, stampFontRevision]);
+  }, [tab, stampMode, stampTitle, stampSubtitle, stampColor, stampShape, stampFont, stampFontRevision]);
   useEffect(() => {
     let cancelled = false;
+    if (tab !== 'stamp' || stampMode !== 'create') return;
     // Repaint preview after WebView resolves a newly selected local family.
     void ensureFontReady(stampFont, stampTitle + stampSubtitle).then(() => { if (!cancelled) setStampFontRevision(value => value + 1); }).catch(() => {});
     return () => { cancelled = true; };
-  }, [stampFont]);
+  }, [tab, stampMode, stampFont]);
   const createStamp = (addToPage: boolean) => execute(async () => {
     if (!stampPreview) throw new Error(t('请先输入图章标题。', 'Enter a stamp title first.'));
     await ensureFontReady(stampFont, stampTitle + stampSubtitle);

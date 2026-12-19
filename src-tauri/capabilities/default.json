@@ -21,6 +21,7 @@
     "allow-list-system-fonts",
     "allow-print-document",
     "allow-open-document",
+    "allow-recovery-project",
     "allow-save-editable-project",
     "allow-load-editable-project",
     "allow-render-page",

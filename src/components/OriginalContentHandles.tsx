@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-import { useEffect, useRef, useState } from 'react';
+import { useMemo, useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { useI18n } from '../i18n';
 import { boundedContentBounds, contentObjectId, contentStep, translatedContentBounds, upsertContentEdit } from '../originalContent';
@@ -10,8 +10,8 @@ import type { WorkspacePage } from '../types';
 
 type Gesture = { object: ContentObject; original: ContentBounds; next: ContentBounds; kind: 'move' | 'resize'; pointerId: number; x: number; y: number; rectangle: DOMRect; page?: WorkspacePage; key?: string };
 type Preview = { id: string; bounds: ContentBounds; object: ContentObject; page?: WorkspacePage; key?: string };
-export function OriginalContentHandles({ objects, contentEdits, selectedId, onSelect, onChange, pageWidth, pageHeight, disabled = false, inspectionKey, page, rendering = false, eraseMode = false, layer = 'all' }: {
-  objects: ContentObject[]; contentEdits: ContentEdit[]; selectedId?: string; onSelect: (id: string) => void; onChange: ContentChange;
+export function OriginalContentHandles({ objects, contentEdits, selectedId, onSelect, onEditLine, onChange, pageWidth, pageHeight, disabled = false, inspectionKey, page, rendering = false, eraseMode = false, layer = 'all' }: {
+  onEditLine?: (id: string) => void; objects: ContentObject[]; contentEdits: ContentEdit[]; selectedId?: string; onSelect: (id: string) => void; onChange: ContentChange;
   pageWidth: number; pageHeight: number; disabled?: boolean; inspectionKey?: string; page?: WorkspacePage; rendering?: boolean; eraseMode?: boolean; layer?: ContentLayer;
 }) {
   const { t } = useI18n();
@@ -61,7 +61,7 @@ export function OriginalContentHandles({ objects, contentEdits, selectedId, onSe
       void Promise.resolve(onChange(upsertContentEdit(contentEdits, active.object, { bounds: active.next }))).then(result => { if(result===false){settling.current=false;setPreview(null);} }).catch(()=>{settling.current=false;setPreview(null);});
     } else setPreview(null);
   };
-  const candidates = objects.filter(object => !object.deleted && object.bounds.width > 0 && object.bounds.height > 0 && (layer === 'all' || object.kind === layer));
+  const candidates = useMemo(() => objects.filter(object => !object.deleted && object.bounds.width > 0 && object.bounds.height > 0 && (layer === 'all' || object.kind === layer)), [objects, layer]);
   const previewObject = preview?.object ?? (!disabled && !eraseMode && hoveredId
     ? candidates.find(object => contentObjectId(object) === hoveredId) : undefined);
   return <div ref={root} className="original-content-handles" aria-label={t('PDF 原有对象选择与位置控制', 'Original PDF object selection and placement')}>
@@ -72,6 +72,10 @@ export function OriginalContentHandles({ objects, contentEdits, selectedId, onSe
         aria-label={t(`选择原有${object.kind === 'text' ? '文字' : object.kind === 'image' ? '图片' : '内容'}对象 ${object.objectIndex + 1}`, `Select original ${object.kind} object ${object.objectIndex + 1}`)}
         className={`oc-page-object ${selectedId === id ? 'selected' : ''} ${!object.editable ? 'oc-unsupported' : ''} ${object.kind === 'image' ? 'oc-image-object' : ''}`}
         style={{ left: `${bounds.x * 100}%`, top: `${bounds.y * 100}%`, width: `${bounds.width * 100}%`, height: `${bounds.height * 100}%` }}
+        onDoubleClick={event => {
+          if (disabled || eraseMode || object.kind !== 'text' || !object.editable) return;
+          event.preventDefault(); event.stopPropagation(); onEditLine?.(id);
+        }}
         onPointerEnter={()=>{if(object.editable&&object.kind!=='path'&&!eraseMode)setHoveredId(id);}} onPointerLeave={()=>{if(!gesture.current)setHoveredId('');}} onFocus={() => onSelect(id)} onPointerDown={event => begin(event, object, 'move')} onPointerMove={move} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)}
         onLostPointerCapture={event => { if (gesture.current?.pointerId === event.pointerId) { gesture.current = null; setPreview(null); } }}
         onKeyDown={event => {

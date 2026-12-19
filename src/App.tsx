@@ -1,3 +1,7 @@
+import { History as HistoryIcon, Stamp } from 'lucide-react';
+import { RecentDocuments } from './components/RecentDocuments';
+import { WorkspaceOutline } from './components/WorkspaceOutline';
+import { useWorkspaceHistory, resumeReading, type RecentItem } from './useWorkspaceHistory';
 import { PageTextLayer } from './components/PageTextLayer';
 import { PageSearchHighlight } from './components/PageSearchHighlight';
 import { searchBoundsForPage, searchHighlightsByPage, searchablePageReference } from './searchHighlights';
@@ -39,7 +43,7 @@ import { OverlayEditor } from './components/OverlayEditor';
 import type { Tab as ContentTab } from './components/OverlayEditor';
 import { fragmentOverlays, MAX_PAGE_CONTENT, mergeFragments } from './pdfFragments';
 import type { FragmentDrop, PdfFragmentItem } from './pdfFragments';
-import { projectPages, restoreWorkspacePages, sourcePosition, workspaceDocumentId, workspaceDocuments } from './workspaceDocuments';
+import { projectPages, restoreWorkspacePages, sourcePosition, workspaceDocumentId, workspaceDocuments, workspaceOutline } from './workspaceDocuments';
 import { documentSignature, normalizedDocumentPath, retainedDocumentIds, snapshotDirty, workspaceSnapshot } from './documentTabs';
 import type { DocumentTab, DocumentHistory, ReaderViewState, WorkspaceSnapshot } from './documentTabs';
 import './components/document-tabs.css';
@@ -58,10 +62,10 @@ import { ArrowDown, ArrowUp, Check, CheckCheck, ChevronLeft, ChevronRight, Circl
 import { backend, cancelledRequest, errorMessage, hydrateImageAssets, isDesktop, pageReference, previewImageAsset, resetBackendQueue, sessionInvalidatedEvent, stageImageAsset } from './backend';
 import { validateEditableWorkspace, validateLoadedProject } from './editableProject';
 import type { ImageAsset, BackendStatus, DocumentInfo, PageOverlay, SearchMatch, WorkspaceMatch, WorkspacePage } from './types';
-type Panel = 'pages' | 'search';
+type Panel = 'pages' | 'outline' | 'search';
 type ExportRequest = { parts: ExportPart[]; saveWorkspace: boolean; resolve: (value: boolean) => void };
 type ImportRequest = { paths: string[]; range: string; position: 'after' | 'end' | 'before'; targetPage: string };
-type ImportOptions = { range?: string; insertAt?: number };
+type ImportOptions = { resume?: RecentItem; range?: string; insertAt?: number };
 type Toast = {
     id: number;
     message: string;
@@ -115,6 +119,8 @@ function AppWorkspace() {
     const activeIndex = Math.max(0, pages.findIndex((page) => page.id === activeId));
     const currentPage = pages[activeIndex];
     const [selection, setSelection] = useState<Set<string>>(new Set());
+    const recent = useWorkspaceHistory();
+    const [historyOpen, setHistoryOpen] = useState(false);
     const [panel, setPanel] = useState<Panel>('pages');
     const [editorOpen, setEditorOpen] = useState(false);
     const [selectText, setSelectText] = useState(true);
@@ -167,10 +173,16 @@ function AppWorkspace() {
         setNavigation({ id, sequence: ++navigationSequence.current, point });
     }, []);
     const [markOpen, setMarkOpen] = useState(false);
+    const [positioning, setPositioning] = useState(false);
+    useEffect(() => { if (!markOpen) setPositioning(false); }, [markOpen]);
     const textSelectionActive = selectText && !editorOpen && !markOpen && !originalOpen;
     const [markSettings, setMarkSettings] = useState<MarkSettings>(DEFAULT_MARK);
+    const pausedMark = markOpen && markSettings.tool !== 'select' && (positioning || textDrawMode);
+    const drawingMark = markOpen && markSettings.tool !== 'select' && !pausedMark;
     const [sidebarCollapsed, setSidebarCollapsed] = useState(() => { try { return localStorage.getItem('jerrivell.sidebarCollapsed') === '1'; } catch { return false; } });
     useEffect(() => { try { localStorage.setItem('jerrivell.sidebarCollapsed', sidebarCollapsed ? '1' : '0'); } catch { /* Preferences must not block reading PDFs. */ } }, [sidebarCollapsed]);
+    const outline = useMemo(() => workspaceOutline(pages, sources), [pages, sources]);
+    useEffect(() => { if (panel === 'outline' && !outline.length) setPanel('pages'); }, [panel, outline]);
     const documents = useMemo(() => workspaceDocuments(pages), [pages]);
     const [fragments, setFragments] = useState<PdfFragmentItem[]>([]);
     const [contentTab, setContentTab] = useState<ContentTab>('text');
@@ -242,6 +254,16 @@ function AppWorkspace() {
             return tab;
         });
     }, []);
+    const keptDrafts = useRef(new Set<string>());
+    const rememberClosed = useCallback((tab: DocumentTab) => {
+        if (!keptDrafts.current.has(tab.id)) recent.remember(tab, true);
+    }, [recent.remember]);
+    const recordSession = useCallback(() => {
+        stashActiveTab();
+        for (const tab of tabsRef.current) if (tab.id !== activeTabRef.current) rememberClosed(tab);
+        const active = tabsRef.current.find(tab => tab.id === activeTabRef.current);
+        if (active) rememberClosed(active);
+    }, [stashActiveTab, rememberClosed]);
     const rememberPeerReader = useCallback((id: string, change: Partial<Pick<WorkspaceSnapshot, 'zoom' | 'activeId'>>) => {
         if (id === activeTabRef.current || id !== visiblePeerId.current) return;
         const tab = tabsRef.current.find(item => item.id === id);
@@ -255,7 +277,7 @@ function AppWorkspace() {
     const acknowledgedExitTabs = useRef(new Set<string>());
     const pendingFiles = useRef<string[][]>([]);
     const [pendingFilesVersion, setPendingFilesVersion] = useState(0);
-    const tabModalOpen = fileDialogOpen || printOpen || pageToolsOpen || lineOpen || Boolean(exportRequest || importRequest || passwordRequest || closeRequest || pixelEdit || erasePage || featurePage) || settingsOpen || showShortcuts;
+    const tabModalOpen = historyOpen || fileDialogOpen || printOpen || pageToolsOpen || lineOpen || Boolean(exportRequest || importRequest || passwordRequest || closeRequest || pixelEdit || erasePage || featurePage) || settingsOpen || showShortcuts;
     const tabBlockedRef = useRef(false);
     tabBlockedRef.current = !!busy || tabModalOpen || inlineEditing;
     const currentDocumentId = currentPage && workspaceDocumentId(currentPage);
@@ -334,7 +356,9 @@ function AppWorkspace() {
         activeTabRef.current = tab.id; setActiveTabId(tab.id); currentSnapshot.current = value;
         setHistory(value.history); setSources(value.sources); setActiveId(value.activeId); setSelection(value.selection);
         setTitle(value.title); setSavedSignature(value.savedSignature); setSavedPath(value.savedPath); setProjectPath(value.projectPath);
-        setZoom(value.zoom); setPanel(value.panel); setRangeInput(value.rangeInput); setQuery(value.query);
+        setZoom(value.zoom); setPanel(value.panel);
+        if (value.panel === 'outline') setSidebarCollapsed(false);
+        setRangeInput(value.rangeInput); setQuery(value.query);
         setSearchResults(value.searchResults); setSearchError(value.searchError); setSearchedQuery(value.searchedQuery); setSearching(false);
         setNavigation(null); setViewRestore({ sequence: ++restoreSequence.current, view: value.view, focusId });
         setPageInput(String(Math.max(0, value.history.entries[value.history.cursor].findIndex(page => page.id === value.activeId)) + 1));
@@ -368,10 +392,12 @@ function AppWorkspace() {
         setReaderSplit(previous => replaceReaderPeer(previous, active, id));
         publishTabs(tabsRef.current);
     };
-    const openTab = useCallback((path: string, snapshot: WorkspaceSnapshot) => {
+    const openTab = useCallback((path: string, snapshot: WorkspaceSnapshot, resume?: RecentItem) => {
         stashActiveTab();
+        resumeReading(snapshot, resume);
         const tab = { id: nextId(), path, snapshot };
-        publishTabs([...tabsRef.current, tab]); restoreTab(tab);
+        recent.remember(tab, false);
+        publishTabs([...tabsRef.current, tab]); restoreTab(tab, resume && !snapshot.view ? snapshot.activeId : undefined);
     }, [stashActiveTab, publishTabs, restoreTab]);
     useEffect(() => {
         appRoot.current?.querySelector<HTMLElement>(`[id="document-tab-${activeTabId}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -434,7 +460,7 @@ function AppWorkspace() {
             else if (dirtyTabsRef.current.length) {
                 event.preventDefault();
                 requestApplicationCloseRef.current?.();
-            }
+            } else recordSession();
         }).then((cleanup) => { if (disposed)
             cleanup();
         else
@@ -443,6 +469,7 @@ function AppWorkspace() {
         return () => { disposed = true; unlisten?.(); window.removeEventListener('beforeunload', beforeUnload); };
     }, [notify]);
     const closeApplication = async () => {
+        recordSession();
         closingRef.current = true;
         try {
             await getCurrentWebviewWindow().destroy();
@@ -558,8 +585,8 @@ function AppWorkspace() {
         if (decoded > 64 * 1024 * 1024) throw new Error('FRAGMENT_PIXEL_LIMIT');
         if (!updatePageOverlays(target.id, all)) throw new Error(t('片段未能插入，页面内容已保留。', 'The fragments could not be inserted. Page content is retained.'));
         setFragments(current => current.map(item => ready.find(value => value.id === item.id) ?? item));
-        setActiveOverlayId(added.at(-1)!.id); navigateToId(target.id);
-    }, [activeId, updatePageOverlays, navigateToId]);
+        setPositioning(markOpen); setActiveOverlayId(added.at(-1)!.id); navigateToId(target.id);
+    }, [activeId, updatePageOverlays, navigateToId, markOpen]);
     const originalBusyChanged = useCallback((working: boolean) => {
         originalBusyRef.current = working;
         busyRef.current = working;
@@ -628,7 +655,10 @@ function AppWorkspace() {
             busyRef.current = true; setBusy(t('正在打开可编辑项目…', 'Opening editable project…'));
             try {
                 // Native loading is transactional and appends remapped resources.
-                const loaded = validateLoadedProject(await backend('load_editable_project', { path: paths[0] }, 3));
+                const key = options.resume?.draft;
+                const result = key ? await backend('recovery_project', { action: 'open', key }, 3)
+                    : await backend('load_editable_project', { path: paths[0] }, 3);
+                const loaded = validateLoadedProject(result);
                 hydrateImageAssets(loaded.assets);
                 const assets = new Map(loaded.assets.map(asset => [asset.id, asset]));
                 const reusable = loaded.workspace.flatMap(page => (page.overlays ?? []).flatMap(item => {
@@ -647,7 +677,15 @@ function AppWorkspace() {
                 for (const document of loaded.documents) sourceRegistry.current.set(normalizePath(document.path), document);
                 // Portable projects may contain the same page IDs. Runtime view IDs
                 // are unique across tabs so page components cannot share draft state.
-                openTab(paths[0], workspaceSnapshot(restoreWorkspacePages(loaded.workspace, nextId), loaded.documents, loaded.title, paths[0]));
+                const snapshot = workspaceSnapshot(restoreWorkspacePages(loaded.workspace, nextId), loaded.documents, loaded.title, key ? '' : paths[0]);
+                if (key) snapshot.savedSignature = '';
+                openTab(paths[0], snapshot, options.resume);
+                if (key) {
+                    notify((result as { previousDraft?: boolean }).previousDraft
+                        ? t('已恢复上一份完整草稿，请另存项目。', 'Recovered the previous complete draft. Save a new project.')
+                        : t('已恢复可编辑草稿，请保存项目以长期保留。', 'Draft restored. Save a project to keep your edits.'), 'success');
+                    return;
+                }
                 notify(t('项目已恢复。字体使用本机字体；导出 PDF 请使用“保存副本”。', 'Project restored. Text uses local fonts; use Save copy to export a PDF.'), 'success');
             } catch (error) { notify(errorMessage(error), 'error'); }
             finally { busyRef.current = false; setBusy(''); }
@@ -711,7 +749,7 @@ function AppWorkspace() {
                 const documentPages = indices.map((index) => { const page = document!.pages[index]; return { id: nextId(), documentId: document!.id, pageIndex: page.index, rotation: 0, overlays: [], width: page.width, height: page.height, sourceName: document!.fileName }; });
                 if (!append) {
                     if (documentPages.length > 5000) { notify(t('单个选项卡最多 5000 页，请改用“添加 PDF”选择部分页码。', 'A tab supports up to 5000 pages. Use Add PDF to import a smaller page range.'), 'error'); continue; }
-                    openTab(document.path, workspaceSnapshot(documentPages, [document], document.fileName));
+                    openTab(document.path, workspaceSnapshot(documentPages, [document], document.fileName), options.resume);
                 } else newPages.push(...documentPages);
             }
             if (!append) {
@@ -747,6 +785,16 @@ function AppWorkspace() {
             setBusy('');
         }
     }, [askPassword, commit, notify, openTab, stashActiveTab, restoreTab, publishTabs]);
+    const recentOpen = (item: RecentItem) => {
+        if (busyRef.current || inlineEditingRef.current) return;
+        setHistoryOpen(false);
+        void loadPaths([item.path || 'memory://draft-' + item.draft + '.jvp'], false, { resume: item });
+    };
+    const lastClosed = useMemo(() => recent.entries.find(row => row.closed && !tabs.some(tab =>
+        normalizePath(tab.path) === normalizePath(row.path || 'memory://draft-' + row.draft + '.jvp')
+        || !!row.path && normalizePath(tab.id === activeTabId ? projectPath : tab.snapshot.projectPath) === row.key)), [recent.entries, tabs, activeTabId, projectPath]);
+    const recentPanel = <RecentDocuments history={recent} last={lastClosed} disabled={!!busy || !status?.engineReady}
+        reopen={recentOpen} report={error => notify(errorMessage(error), 'error')} close={historyOpen ? () => setHistoryOpen(false) : undefined}/>;
     const chooseFiles = useCallback(async (append = false) => {
         if (busyRef.current || fileDialogOpenRef.current || !status?.engineReady)
             return;
@@ -839,6 +887,7 @@ function AppWorkspace() {
             stashActiveTab();
             const closingId = activeTabRef.current;
             const oldIndex = tabsRef.current.findIndex(tab => tab.id === closingId);
+            const closed = tabsRef.current[oldIndex];
             const remaining = tabsRef.current.filter(tab => tab.id !== closingId);
             if (remaining.length) {
                 const ids = retainedDocumentIds(remaining);
@@ -856,6 +905,7 @@ function AppWorkspace() {
                 await backend('close_all_documents', undefined, 3);
                 resetWorkspace(); publishTabs([]); activeTabRef.current = ''; setActiveTabId('');
             }
+            if (closed) { rememberClosed(closed); keptDrafts.current.delete(closed.id); }
         } catch (error) {
             notify(t(`未能关闭 PDF：${errorMessage(error)}`, `Could not close PDF: ${errorMessage(error)}`), 'error');
         } finally { busyRef.current = false; setBusy(''); }
@@ -886,6 +936,22 @@ function AppWorkspace() {
     const finishCloseDecision = async (action: 'document' | 'application') => {
         if (action === 'document') await closeCurrentDocument(); else await continueApplicationClose();
     };
+    const keepAndClose = async (action: 'document' | 'application') => {
+        if (busyRef.current || inlineEditingRef.current) return;
+        stashActiveTab();
+        const tab = tabsRef.current.find(tab => tab.id === activeTabRef.current);
+        if (!tab) return;
+        busyRef.current = true; setBusy(t('正在保存本机草稿…', 'Saving local draft…'));
+        try {
+            if (!await recent.keepDraft(tab)) {
+                notify(t('草稿已满或文档受保护，请另存项目。', 'Draft limit reached or document protected. Save a project instead.'), 'error');
+                return;
+            }
+            keptDrafts.current.add(tab.id);
+        } catch (error) { notify(errorMessage(error), 'error'); return; }
+        finally { busyRef.current = false; setBusy(''); }
+        await finishCloseDecision(action);
+    };
     const cancelExport = () => {
         exportRequestRef.current?.resolve(false);
         setExportRequest(null); exportOpenRef.current = false;
@@ -915,7 +981,7 @@ function AppWorkspace() {
     const documentToolsBusy = useCallback((working: boolean) => {
         busyRef.current = working; setBusy(working ? t('正在处理文档方案…', 'Processing document plan…') : '');
     }, []);
-    const addGeneratedPages = (document: DocumentInfo, replaceIds: string[] | null, insertAt: number) => {
+    const addGeneratedPages = (document: DocumentInfo, replaceIds: string[] | null, insertAt: number, keepLayers = false) => {
         const snapshot = live.current.pages;
         sourceRegistry.current.set(normalizePath(document.path), document);
         setSources(previous => [...previous.filter(source => source.id !== document.id), document]);
@@ -927,7 +993,7 @@ function AppWorkspace() {
         }
         if (replaceIds) {
             const indices = new Map(replaceIds.map((id, index) => [id, index]));
-            commit(snapshot.map(page => { const index = indices.get(page.id); return index === undefined ? page : { ...fresh[index], ...sourcePosition(page), id: page.id, sourceName: page.sourceName }; }));
+            commit(snapshot.map(page => { const index = indices.get(page.id); return index === undefined ? page : { ...fresh[index], ...sourcePosition(page), id: page.id, sourceName: page.sourceName, ...(keepLayers ? { overlays: page.overlays, decorations: page.decorations } : {}) }; }));
         } else {
             const at = Math.max(0, Math.min(insertAt, snapshot.length));
             commit([...snapshot.slice(0, at), ...fresh, ...snapshot.slice(at)]);
@@ -1188,7 +1254,7 @@ function AppWorkspace() {
             return geometry ? { ...item, ...geometry.bounds, opacity: patch.opacity ?? item.opacity, markSource: { geometry, color: patch.color ?? source.color } } : item;
         }));
     };
-    const originalPlanKey = currentPage ? `${currentPage.id}:${JSON.stringify(pageReference(currentPage))}` : '';
+    const originalPlanKey = useMemo(() => originalOpen && currentPage ? `${currentPage.id}:${JSON.stringify(pageReference(currentPage))}` : '', [currentPage, originalOpen]);
     const visibleOriginal = originalInspection?.key === originalPlanKey ? originalInspection.data : undefined;
     useEffect(() => {
         if (!originalOpen || !currentPage) return;
@@ -1249,6 +1315,10 @@ function AppWorkspace() {
                 if ((event.ctrlKey || event.metaKey) && ['o', 's', 'p', 'f', 'w'].includes(event.key.toLowerCase())) event.preventDefault();
                 return;
             }
+            if (historyOpen) {
+                if (event.key === 'Escape' || (event.ctrlKey && event.key.toLowerCase() === 'h')) { event.preventDefault(); setHistoryOpen(false); }
+                return;
+            }
             if (passwordRequest || importRequest || closeRequest || showShortcuts || showWarnings || settingsOpen) {
                 if (event.key === 'Escape' && !passwordRequest) {
                     setImportRequest(null);
@@ -1264,6 +1334,15 @@ function AppWorkspace() {
             const fieldOwnsHistory = event.target instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName) || event.target.isContentEditable)
                 && !(event.target instanceof HTMLInputElement && event.target.type === 'range' && event.target.closest('.mark-toolbar'));
             const modifier = event.ctrlKey || event.metaKey;
+            if (modifier && !inlineEditingRef.current && !tabBlockedRef.current) {
+                if (event.key.toLowerCase() === 'h') { event.preventDefault(); setHistoryOpen(true); return; }
+                if (event.shiftKey && event.key.toLowerCase() === 't') {
+                    event.preventDefault();
+                    if (lastClosed) recentOpen(lastClosed);
+                    else notify(t('没有可恢复的已关闭文档。', 'No closed files to restore.'));
+                    return;
+                }
+            }
             if (modifier && (event.key === 'Tab' || event.key === 'PageUp' || event.key === 'PageDown')) {
                 event.preventDefault();
                 const index = tabsRef.current.findIndex(tab => tab.id === activeTabRef.current);
@@ -1354,7 +1433,7 @@ function AppWorkspace() {
         };
         window.addEventListener('keydown', handleKey);
         return () => window.removeEventListener('keydown', handleKey);
-    }, [pageToolsOpen, lineOpen, exportRequest, erasePage, featurePage, pixelEdit, currentPage, activeOverlayId, updateOverlays, markOpen, printOpen, passwordRequest, importRequest, closeRequest, showShortcuts, showWarnings, settingsOpen, chooseFiles, saveCopy, saveProject, requestCloseDocument, openPrint, pages, redo, undo, deletePages, rotatePages, movePages, goToPage, activeIndex, changeZoom, activateTab]);
+    }, [historyOpen, lastClosed, loadPaths, pageToolsOpen, lineOpen, exportRequest, erasePage, featurePage, pixelEdit, currentPage, activeOverlayId, updateOverlays, markOpen, printOpen, passwordRequest, importRequest, closeRequest, showShortcuts, showWarnings, settingsOpen, chooseFiles, saveCopy, saveProject, requestCloseDocument, openPrint, pages, redo, undo, deletePages, rotatePages, movePages, goToPage, activeIndex, changeZoom, activateTab]);
     const selectThumbnail = (event: React.MouseEvent, page: WorkspacePage, index: number) => {
         if (busyRef.current) return;
         if (event.shiftKey) {
@@ -1386,6 +1465,7 @@ function AppWorkspace() {
           <button className={`rail-button ${pageToolsOpen ? 'active' : ''}`} aria-pressed={pageToolsOpen} onClick={() => { setEditorOpen(false); setTextDrawMode(false); setOriginalOpen(false); setMarkOpen(false); setPageToolsOpen(true); }} disabled={!!busy || !status?.engineReady} title={t('页面与批量工具', 'Page and batch tools')}><Wrench size={18}/><span>{t('工具', 'Tools')}</span></button>
           <button className="rail-button compare-launch" disabled={!!busy} onClick={() => void invoke('open_compare_workspace', {language}).catch(error => notify(errorMessage(error), 'error'))} title={t('独立图纸对比工作区', 'Independent drawing comparison workspace')}><Copy size={18}/><span>{t('对比', 'Compare')}</span></button>
           <button className={`rail-button ${settingsOpen ? 'active' : ''}`} aria-pressed={settingsOpen} disabled={!!busy} onClick={() => setSettingsOpen(true)} title={t('默认应用与打开方式设置', 'Default app and Open with settings')}><Settings2 size={18}/><span>{t('设置', 'Settings')}</span></button>
+          <button className="rail-button history-launch" aria-label={t('历史记录', 'History')} title={t('历史记录 · Ctrl+H', 'History · Ctrl+H')} disabled={!!busy || inlineEditing} onClick={() => setHistoryOpen(true)}><HistoryIcon size={16}/></button>
         </nav>
         <div className="header-actions">{pages.length > 0 && <button className="button secondary" disabled={!!busy} onClick={() => void saveProject()} title={t("保存可编辑项目 · Ctrl+Shift+S", "Save editable project · Ctrl+Shift+S")}><Save size={16}/><span>{t("保存项目", "Save project")}</span></button>}<select className="language-select" aria-label={t("界面语言", "Interface language")} value={language} onChange={event => setLanguage(event.target.value as 'zh-CN' | 'en-US')} disabled={!!busy}><option value="zh-CN">简体中文</option><option value="en-US">English</option></select>{pages.length > 0 ? <><button className="button secondary" disabled={!!busy} onClick={() => void chooseFiles(true)} title={t("添加 PDF \u00B7 Ctrl+Shift+O")}><FilePlus2 size={16}/><span>{t("添加 PDF")}</span></button><button className="button secondary close-document-button" disabled={!!busy} onClick={requestCloseDocument} title={t("关闭当前 PDF · Ctrl+W", "Close current PDF · Ctrl+W")} aria-label={t("关闭当前 PDF", "Close current PDF")}><X size={16}/><span>{t("关闭 PDF", "Close PDF")}</span></button><button className="button primary save-button" disabled={!!busy} onClick={() => void saveCopy()} title={t("保存副本 \u00B7 Ctrl+S")}><Save size={16}/><span>{t("保存副本")}</span></button></> : <span className="privacy-pill"><span />{t("本地处理 \u00B7 文件不上传")}</span>}</div>
       </header>
@@ -1413,19 +1493,42 @@ ${tab.path}`} disabled={!!busy || tabModalOpen} onClick={() => activateTab(tab.i
       {!status?.engineReady && !checkingEngine && <div className="engine-banner"><CircleAlert size={16}/><span>{t(status?.message || "PDF 引擎暂不可用。")}</span>{isDesktop() && <button onClick={() => void checkEngine()}>{t("重新检测")}</button>}</div>}
 
       {pages.length === 0 ? <main className="welcome">
-        <div className="welcome-topline"><span className="workspace-label"><span className="tiny-grid">✦</span> LOCAL WORKSPACE</span><span className="edition-label">{t("为文档留一点呼吸的空间")}</span></div>
-        <section className={`welcome-dropzone ${draggingFile ? 'drag-active' : ''}`}>
-          <div className="welcome-copy"><span className="eyebrow"><span />{t("从一份 PDF 开始")}</span><h2>{t("每一页\uFF0C")}<br />{t("都在掌控之中")}<span className="heading-period">。</span></h2><p>{t("阅读\u3001搜索\u3001整理与合并\u3002")}<br />{t("把繁琐留给工具\uFF0C把专注留给自己\u3002")}</p><button className="button primary welcome-open" onClick={() => void chooseFiles()} disabled={!!busy || !status?.engineReady}>{busy || checkingEngine ? <LoaderCircle size={18} className="spin"/> : <FolderOpen size={18}/>}{t("打开 PDF")}<kbd>Ctrl O</kbd></button><span className="drop-hint">{t("或将文件拖到这里\uFF0C也可以一次打开多份")}</span></div>
-          <div className="paper-scene" aria-hidden="true"><div className="scene-orbit orbit-one"/><div className="scene-orbit orbit-two"/><div className="floating-spark spark-one">✦</div><div className="floating-spark spark-two">+</div><div className="paper-card paper-back"/><div className="paper-card paper-front"><div className="paper-top"><span className="paper-logo"/><span className="paper-date">YOUR NEXT CHAPTER</span></div><div className="paper-mini-title">Ideas, in order.</div><div className="paper-mini-subtitle">Every page has a place.</div><div className="paper-art"><div className="art-disc"/><div className="art-arch"/><div className="art-square"/></div><div className="paper-lines"><i /><i /><i /></div><div className="paper-footer"><span>JERRIVELL / NOTES</span><span>01</span></div></div><div className="scene-badge"><Check size={14} strokeWidth={2.5}/>{t("让文档井然有序")}</div></div>
-        </section>
-        <section className="welcome-features" aria-label={t("工作台能力")}><div className="feature-card"><span className="feature-icon violet"><Layers3 size={20}/></span><div><h3>{t("页面\uFF0C自由组合")}</h3><p>{t("拖动排序\u3001旋转与删除\uFF0C多份文档轻松合一\u3002")}</p></div><span className="feature-number">01</span></div><div className="feature-card"><span className="feature-icon blue"><Search size={20}/></span><div><h3>{t("阅读\uFF0C找到重点")}</h3><p>{t("清晰预览\u3001文字搜索\uFF0C一步跳转到目标页面\u3002")}</p></div><span className="feature-number">02</span></div><div className="feature-card"><span className="feature-icon mint"><ShieldCheck size={20}/></span><div><h3>{t("文件\uFF0C留在本地")}</h3><p>{t("离线处理并保存副本\uFF0C让原始文件安心保留\u3002")}</p></div><span className="feature-number">03</span></div></section>
-        <footer className="welcome-footer"><span><span className={`status-dot ${status?.engineReady ? '' : 'muted'}`}/>{checkingEngine ? t("正在准备工作台\u2026") : status?.engineReady ? t("工作台已就绪") : t("等待桌面环境")}</span><span>OPEN SOURCE. OPEN POSSIBILITIES.</span></footer>
+        <div className="home-grid">
+          <section className={draggingFile ? 'home-start drag-active' : 'home-start'}>
+            <svg viewBox="0 0 240 148" width="216" role="presentation" aria-hidden="true">
+              <g stroke="currentColor" strokeWidth="1.4" fill="none" strokeLinecap="round">
+                <path d="M32 125H206M24 125h2m185 0h5M47 41v68m-4-64 4-4 4 4m-8 60 4 4 4-4" opacity=".4"/>
+                <path d="M58 38h81l32 27v60H58z" fill="#cae4dd"/><path d="M76 19h86l25 25v81H76z" fill="white"/>
+                <path d="M162 20v25h24M91 38h45M91 45h26"/><path d="M94 68h72v39H94zm0 0 72 39m0-39-72 39" strokeDasharray="2 4" opacity=".32"/>
+                <circle cx="130" cy="87.5" r="25" fill="#edf6f4"/><circle cx="130" cy="87.5" r="14" fill="#fff"/>
+                <path d="M130 56v62M88 87.5h84" strokeDasharray="7 4 1 4" opacity=".6"/>
+                <path d="m159 100 12-3 34-35-9-8-34 34z" fill="#f4bd72"/><path d="m162 88 9 9m19-37 9 9m-40 31 4-1-3-3z"/>
+              </g>
+            </svg>
+            <h2>{t('打开文档', 'Open a document')}</h2>
+            <p>{t('拖入 PDF 或可编辑项目，也可一次打开多份 PDF。', 'Drop a PDF, a project, or several PDFs here.')}</p>
+            <button className="button primary welcome-open" onClick={() => void chooseFiles()} disabled={!!busy || !status?.engineReady}>{busy || checkingEngine ? <LoaderCircle size={18} className="spin"/> : <FolderOpen size={18}/>}{t("打开 PDF")}<kbd>Ctrl O</kbd></button>
+            <span className="home-privacy"><ShieldCheck size={14}/>{t('仅在本机处理', 'Files stay on this device')}</span>
+          </section>
+          {!historyOpen && recentPanel}
+        </div>
       </main> : <>
-        <div className="workspace-toolbar"><div className="toolbar-group history-tools"><button className="icon-button" title={t("撤销 \u00B7 Ctrl+Z")} aria-label={t("撤销")} disabled={!!busy || history.cursor === 0} onClick={undo}><Undo2 size={17}/></button><button className="icon-button" title={t("重做 \u00B7 Ctrl+Shift+Z")} aria-label={t("重做")} disabled={!!busy || history.cursor === history.entries.length - 1} onClick={redo}><Redo2 size={17}/></button><span className="toolbar-divider"/><button className="tool-button" onClick={rotatePages} disabled={!!busy} title={t("顺时针旋转 \u00B7 R")}><RotateCw size={16}/><span>{t("旋转")}</span></button><button className="tool-button danger-tool" onClick={deletePages} disabled={!!busy || affectedIds.size === pages.length} title={t("删除选中页面 \u00B7 Delete")}><Trash2 size={16}/><span>{t("删除")}</span></button></div><div className="toolbar-center">{selection.size > 0 ? <span className="selection-pill">{t(`已选择 ${selection.size} 页`, `${selection.size} pages selected`)}<button onClick={() => setSelection(new Set())} title={t("清除选择")} aria-label={t("清除选择")}><X size={12}/></button></span> : <span className="toolbar-context">{t("页面工作台")}</span>}</div><div className="toolbar-group"><button className={`tool-button ${markOpen ? 'active' : ''}`} aria-pressed={markOpen} disabled={!!busy} onClick={() => { setEditorOpen(false); setTextDrawMode(false); setOriginalOpen(false); setMarkOpen(value => !value); }} title={t('直接在页面上框选高亮、色块或绘制图形', 'Draw highlights, color blocks and shapes directly on the page')}><Highlighter size={16}/><span>{t('标记', 'Mark')}</span></button><button className={`tool-button content-edit-button ${editorOpen ? 'active' : ''}`} disabled={!!busy} aria-pressed={editorOpen} onClick={() => { setOriginalOpen(false); setMarkOpen(false); setEditorOpen(value => !value); }} title={t('添加文字、图片、图章和签名', 'Add text, images, stamps and signatures')}><PenLine size={16}/><span>{t('添加内容', 'Add content')}</span></button><button className={`tool-button ${originalOpen ? 'active' : ''}`} disabled={!!busy} aria-pressed={originalOpen} onClick={() => { setEditorOpen(false); setTextDrawMode(false); setMarkOpen(false); setOriginalOpen(value => !value); }} title={t('编辑 PDF 原有文字与图片对象', 'Edit original PDF text and image objects')}><FileText size={16}/><span>{t('编辑原文', 'Edit original')}</span></button><button className="tool-button" disabled={!!busy} onClick={() => { setEditorOpen(false); setTextDrawMode(false); setMarkOpen(false); setOriginalOpen(true); setLineOpen(true); }} title={t('识别文字行，调整字距与对齐并预览', 'Group text runs, adjust spacing and alignment, and compare')}><FileText size={16}/><span>{t('文字行', 'Text lines')}</span></button><button className="tool-button" disabled={!!busy} onClick={openPrint} title={t("打印 · Ctrl+P", "Print · Ctrl+P")}><Printer size={16}/><span>{t("打印", "Print")}</span></button><button className="tool-button export-button" disabled={!!busy} onClick={() => void exportCurrentPage()} title={t("将当前页面导出为 PNG 图片")}><ImageDown size={16}/><span>{t("导出本页")}</span></button>{warnings.length > 0 && <button className="warning-button" onClick={() => setShowWarnings(true)} title={t("查看文档提示")}><CircleAlert size={15}/><span>{warnings.length}</span></button>}</div></div>
+        <div className="workspace-toolbar"><div className="toolbar-group history-tools"><button className="icon-button" title={t("撤销 \u00B7 Ctrl+Z")} aria-label={t("撤销")} disabled={!!busy || history.cursor === 0} onClick={undo}><Undo2 size={17}/></button><button className="icon-button" title={t("重做 \u00B7 Ctrl+Shift+Z")} aria-label={t("重做")} disabled={!!busy || history.cursor === history.entries.length - 1} onClick={redo}><Redo2 size={17}/></button><span className="toolbar-divider"/><button className="tool-button" onClick={rotatePages} disabled={!!busy} title={t("顺时针旋转 \u00B7 R")}><RotateCw size={16}/><span>{t("旋转")}</span></button><button className="tool-button danger-tool" onClick={deletePages} disabled={!!busy || affectedIds.size === pages.length} title={t("删除选中页面 \u00B7 Delete")}><Trash2 size={16}/><span>{t("删除")}</span></button></div><div className="toolbar-center">{selection.size > 0 ? <span className="selection-pill">{t(`已选择 ${selection.size} 页`, `${selection.size} pages selected`)}<button onClick={() => setSelection(new Set())} title={t("清除选择")} aria-label={t("清除选择")}><X size={12}/></button></span> : null}</div><div className="toolbar-group"><button className={`tool-button ${markOpen ? 'active' : ''}`} aria-pressed={markOpen} disabled={!!busy} onClick={() => { setTextDrawMode(false); setOriginalOpen(false); setMarkOpen(value => !value); }} title={t('直接在页面上框选高亮、色块或绘制图形', 'Draw highlights, color blocks and shapes directly on the page')}><Highlighter size={16}/><span>{t('标记', 'Mark')}</span></button>
+            <button aria-label={t('图章面板', 'Stamp panel')} className={'tool-button stamp-shortcut' + (editorOpen && contentTab === 'stamp' ? ' active' : '')} aria-pressed={editorOpen && contentTab === 'stamp'} disabled={!!busy}
+                onClick={() => { setOriginalOpen(false); setTextDrawMode(false); setContentTab('stamp'); setEditorOpen(!(editorOpen && contentTab === 'stamp')); }}
+                title={t('打开图章，保留当前标记工具', 'Open stamps and keep marking tools')}><Stamp size={15}/><span>{t('图章', 'Stamp')}</span></button>
+            <button className={`tool-button content-edit-button ${editorOpen && contentTab !== 'stamp' ? 'active' : ''}`} disabled={!!busy} aria-pressed={editorOpen && contentTab !== 'stamp'} onClick={() => {
+                setOriginalOpen(false); setTextDrawMode(false);
+                if (contentTab === 'stamp') { setContentTab('text'); setEditorOpen(true); }
+                else setEditorOpen(value => !value); }} title={t('添加文字、图片、图章和签名', 'Add text, images, stamps and signatures')}><PenLine size={16}/><span>{t('添加内容', 'Add content')}</span></button><button className={`tool-button ${originalOpen ? 'active' : ''}`} disabled={!!busy} aria-pressed={originalOpen} onClick={() => { setEditorOpen(false); setTextDrawMode(false); setMarkOpen(false); setOriginalOpen(value => !value); }} title={t('编辑 PDF 原有文字与图片对象', 'Edit original PDF text and image objects')}><FileText size={16}/><span>{t('编辑原文', 'Edit original')}</span></button><button className="tool-button" disabled={!!busy} onClick={openPrint} title={t("打印 · Ctrl+P", "Print · Ctrl+P")}><Printer size={16}/><span>{t("打印", "Print")}</span></button><button className="tool-button export-button" disabled={!!busy} onClick={() => void exportCurrentPage()} title={t("将当前页面导出为 PNG 图片")}><ImageDown size={16}/><span>{t("导出本页")}</span></button>{warnings.length > 0 && <button className="warning-button" onClick={() => setShowWarnings(true)} title={t("查看文档提示")}><CircleAlert size={15}/><span>{warnings.length}</span></button>}</div></div>
         <div ref={workspaceBody} id="document-workspace" role="tabpanel" aria-labelledby={`document-tab-${activeTabId}`} className={`workspace-body ${(editorOpen || originalOpen) ? 'editor-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-          <aside className="document-panel" id="document-sidebar"><div className="document-panel-heading"><strong>{panel === 'pages' ? t('文档与页面', 'Documents & pages') : t('查找', 'Find')}</strong><span>{t(`${pages.length} 页`, `${pages.length} pages`)}</span><button className="icon-button small" aria-label={t('收起左侧导航', 'Collapse left navigation')} title={t('收起左侧导航', 'Collapse left navigation')} onClick={() => setSidebarCollapsed(true)}><PanelLeftClose size={16}/></button></div>
+          <aside className="document-panel" id="document-sidebar"><div className="document-panel-heading"><div className="sidebar-modes">
+              <button aria-pressed={panel === 'pages'} onClick={() => setPanel('pages')}>{t('页面', 'Pages')}</button>
+              {!!outline.length && <button aria-pressed={panel === 'outline'} onClick={() => setPanel('outline')}>{t('目录', 'Outline')}</button>}
+              <button aria-pressed={panel === 'search'} onClick={() => { setPanel('search'); window.setTimeout(() => searchField.current?.focus(), 50); }} title={t('查找','Find')}><Search size={13}/></button>
+            </div><span>{t(`${pages.length} 页`, `${pages.length} pages`)}</span><button className="icon-button small" aria-label={t('收起左侧导航', 'Collapse left navigation')} title={t('收起左侧导航', 'Collapse left navigation')} onClick={() => setSidebarCollapsed(true)}><PanelLeftClose size={16}/></button></div>
             <nav className="workspace-documents" aria-label={t('当前工作区 PDF', 'PDFs in this workspace')}><div className="workspace-documents-heading">{t(`文档 ${documents.length}`, `Documents ${documents.length}`)}</div>{documents.map(document => <button key={document.id} className={currentDocumentId === document.id ? 'active' : ''} aria-current={currentDocumentId === document.id ? 'true' : undefined} title={document.name} disabled={!!busy} onClick={() => { if (currentDocumentId !== document.id) navigateToId(document.firstPageId); }}><FileText size={14}/><span>{document.name}</span><small>{document.pages} {t('页', 'p.')}</small></button>)}</nav>
-            {panel === 'pages' ? <><div className="page-panel-tools"><button className="text-button" onClick={() => setSelection(selection.size === pages.length ? new Set() : new Set(pages.map((page) => page.id)))} disabled={!!busy}><CheckCheck size={14}/>{selection.size === pages.length ? t("取消全选") : t("选择全部")}</button><div><button className="icon-button small" onClick={() => movePages(-1)} disabled={!!busy} title={t("前移选中页 \u00B7 Alt+\u2191")} aria-label={t("前移选中页")}><ArrowUp size={14}/></button><button className="icon-button small" onClick={() => movePages(1)} disabled={!!busy} title={t("后移选中页 \u00B7 Alt+\u2193")} aria-label={t("后移选中页")}><ArrowDown size={14}/></button></div></div><div className="page-quick-actions"><button disabled={!!busy} onClick={quickDuplicate} title={t('复制所选页面，保留内容与标记','Duplicate selected pages with content and marks')}><Copy size={14}/>{t('复制页','Duplicate pages')}</button><button disabled={!!busy} onClick={() => void quickBlank()} title={t('在当前页后插入 A4 空白页','Insert an A4 blank page after the current page')}><FilePlus2 size={14}/>{t('空白页','Blank page')}</button></div><div className="page-range-controls">
+            {panel === 'outline' ? <WorkspaceOutline key={activeTabId} rows={outline} active={activeIndex} go={goToPage}/> : panel === 'pages' ? <><div className="page-panel-tools"><button className="text-button" onClick={() => setSelection(selection.size === pages.length ? new Set() : new Set(pages.map((page) => page.id)))} disabled={!!busy}><CheckCheck size={14}/>{selection.size === pages.length ? t("取消全选") : t("选择全部")}</button><div><button className="icon-button small" onClick={() => movePages(-1)} disabled={!!busy} title={t("前移选中页 \u00B7 Alt+\u2191")} aria-label={t("前移选中页")}><ArrowUp size={14}/></button><button className="icon-button small" onClick={() => movePages(1)} disabled={!!busy} title={t("后移选中页 \u00B7 Alt+\u2193")} aria-label={t("后移选中页")}><ArrowDown size={14}/></button></div></div><div className="page-quick-actions"><button disabled={!!busy} onClick={quickDuplicate} title={t('复制所选页面，保留内容与标记','Duplicate selected pages with content and marks')}><Copy size={14}/>{t('复制页','Duplicate pages')}</button><button disabled={!!busy} onClick={() => void quickBlank()} title={t('在当前页后插入 A4 空白页','Insert an A4 blank page after the current page')}><FilePlus2 size={14}/>{t('空白页','Blank page')}</button></div><div className="page-range-controls">
                 <label htmlFor="page-range">{t('按页码选择', 'Select by page range')}</label>
                 <div className="range-input-row"><input id="page-range" aria-label={t('页码范围', 'Page range')} value={rangeInput} placeholder="1-3,5" onChange={event => setRangeInput(event.target.value)} onKeyDown={event => { if(event.key === 'Enter') { event.preventDefault(); selectRange(); } }} disabled={!!busy}/><button className="range-apply" onClick={selectRange} disabled={!!busy}>{t('选择', 'Select')}</button></div>
                 <div className="range-actions"><button onClick={deletePages} disabled={!!busy || affectedIds.size >= pages.length}>{t('删除所选', 'Remove selected')}</button><button onClick={() => void extractSelectedPages()} disabled={!!busy}>{t('提取为 PDF', 'Extract PDF')}</button></div>
@@ -1440,8 +1543,9 @@ ${tab.path}`} disabled={!!busy || tabModalOpen} onClick={() => activateTab(tab.i
             event.currentTarget.blur();
         } }}/>{query && <button aria-label={t("清空查找")} onClick={() => setQuery('')}><X size={14}/></button>}</div><div className="search-results">{searching ? <div className="panel-message"><LoaderCircle size={20} className="spin"/><p>{t("正在查找\u2026")}</p></div> : searchError ? <div className="panel-message error"><CircleAlert size={20}/><p>{t(searchError)}</p></div> : !query ? <div className="panel-message"><Search size={28} strokeWidth={1.3}/><h3>{t("找到你需要的内容")}</h3><p>{t("搜索文档内的文字\uFF0C点击结果跳转到对应页面\u3002")}</p><span>{t("扫描图片中的文字暂不支持识别")}</span></div> : searchResults.length ? <><div className="search-summary">{t(`在 ${searchResults.length} 页中找到 ${searchResults.reduce((sum, result) => sum + result.matchCount, 0)} 处结果`, `${searchResults.reduce((sum, result) => sum + result.matchCount, 0)} matches on ${searchResults.length} pages`)}</div>{searchResults.map((result) => <button className={`search-result ${currentPage?.id === result.id ? 'active' : ''}`} key={result.id} onClick={() => navigateToSearchResult(result)}><span className="result-page">{t(`第 ${result.workspaceIndex + 1} 页`, `Page ${result.workspaceIndex + 1}`)}<span>{t(`${result.matchCount} 处`, `${result.matchCount} matches`)}</span></span><span className="result-preview">{result.preview || searchedQuery}</span></button>)}</> : <div className="panel-message"><Search size={24}/><h3>{t("没有找到匹配文字")}</h3><p>{t("试试更短的关键词\uFF0C或检查文档是否为扫描图片\u3002")}</p></div>}</div></>}
           </aside>
-          <main className="reader"><div className="reader-top">{sidebarCollapsed && <button className="icon-button small sidebar-toggle" onClick={() => setSidebarCollapsed(value => !value)} aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? t('显示页面侧栏', 'Show page sidebar') : t('收起页面侧栏', 'Hide page sidebar')} title={sidebarCollapsed ? t('显示页面侧栏', 'Show page sidebar') : t('收起页面侧栏', 'Hide page sidebar')}>{sidebarCollapsed ? <PanelLeftOpen size={16}/> : <PanelLeftClose size={16}/>}</button>}<span className="reader-breadcrumb"><FileText size={13}/><span title={currentPage.sourceName}>{pdfName(currentPage.sourceName)}</span><ChevronRight size={12}/><b>{t(`第 ${activeIndex + 1} 页`, `Page ${activeIndex + 1}`)}</b></span><button className={`tool-button text-select-toggle ${textSelectionActive ? 'active' : ''}`} aria-label={t('选字','Select text')} aria-pressed={textSelectionActive} disabled={!!busy} title={textSelectionActive ? t('选字已开启：拖选文字后按 Ctrl+C 复制，点击可关闭。','Text selection is on. Drag to select and Ctrl+C to copy. Click to turn off.') : t('选字已关闭：点击开启文字选择。','Text selection is off. Click to turn on.')} onClick={()=>{setEditorOpen(false);setTextDrawMode(false);setOriginalOpen(false);setMarkOpen(false);setSelectText(value=>editorOpen||markOpen||originalOpen?true:!value);}}><Copy size={14}/><span>{t('选字','Select text')}</span><span className="reader-mode-state" aria-hidden="true">{textSelectionActive ? t('已开启','On') : t('已关闭','Off')}</span></button><button className={`tool-button ${textDrawMode?'active':''}`} aria-pressed={textDrawMode} disabled={!!busy} onClick={()=>{setOriginalOpen(false);setMarkOpen(false);setEditorOpen(true);setTextDrawMode(value=>!value);}}><PenLine size={14}/><span>{t('文本框','Text box')}</span></button><span className="paper-dimensions">{Math.round(pageDimensions.width * 25.4 / 72)} × {Math.round(pageDimensions.height * 25.4 / 72)} mm</span></div>
-            {markOpen && <MarkToolbar onStyleChange={styleMark} onEditPixels={() => void openPixelEdit()} onEraseRegions={() => setErasePage(currentPage)} settings={markSettings} onChange={setMarkSettings} selected={currentPage.overlays?.find(item => item.id === activeOverlayId)} disabled={!!busy} onClose={() => setMarkOpen(false)} onDuplicate={duplicateMark} onOpacity={opacity => updateOverlays((currentPage.overlays ?? []).map(item => item.id === activeOverlayId && !item.locked ? { ...item, opacity } : item))} onRemove={() => updateOverlays((currentPage.overlays ?? []).filter(item => item.id !== activeOverlayId || item.locked))}/>}
+          <main className="reader"><div className="reader-top">{sidebarCollapsed && <button className="icon-button small sidebar-toggle" onClick={() => setSidebarCollapsed(value => !value)} aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? t('显示页面侧栏', 'Show page sidebar') : t('收起页面侧栏', 'Hide page sidebar')} title={sidebarCollapsed ? t('显示页面侧栏', 'Show page sidebar') : t('收起页面侧栏', 'Hide page sidebar')}>{sidebarCollapsed ? <PanelLeftOpen size={16}/> : <PanelLeftClose size={16}/>}</button>} {pausedMark && <button className="tool-button active resume-mark" onClick={() => { setTextDrawMode(false); setPositioning(false); }}><Highlighter size={14}/>{t('继续标记','Resume marking')}</button>}<span className="reader-breadcrumb"><FileText size={13}/><span title={currentPage.sourceName}>{pdfName(currentPage.sourceName)}</span><ChevronRight size={12}/><b>{t(`第 ${activeIndex + 1} 页`, `Page ${activeIndex + 1}`)}</b></span><button className={`tool-button text-select-toggle ${textSelectionActive ? 'active' : ''}`} aria-label={t('选字','Select text')} aria-pressed={textSelectionActive} disabled={!!busy} title={textSelectionActive ? t('选字已开启：拖选文字后按 Ctrl+C 复制，点击可关闭。','Text selection is on. Drag to select and Ctrl+C to copy. Click to turn off.') : t('选字已关闭：点击开启文字选择。','Text selection is off. Click to turn on.')} onClick={()=>{setEditorOpen(false);setTextDrawMode(false);setOriginalOpen(false);setMarkOpen(false);setSelectText(value=>editorOpen||markOpen||originalOpen?true:!value);}}><Copy size={14}/><span>{t('选字','Select text')}</span><span className="reader-mode-state" aria-hidden="true">{textSelectionActive ? t('已开启','On') : t('已关闭','Off')}</span></button><button className={`tool-button ${textDrawMode?'active':''}`} aria-pressed={textDrawMode} disabled={!!busy} onClick={()=>{setOriginalOpen(false);setContentTab('text');setEditorOpen(true);setTextDrawMode(value=>!value);}}><PenLine size={14}/><span>{t('文本框','Text box')}</span></button></div>
+            {markOpen && <MarkToolbar onStyleChange={styleMark} onEditPixels={() => void openPixelEdit()} onEraseRegions={() => setErasePage(currentPage)} settings={pausedMark ? { ...markSettings, tool: 'select' } : markSettings}
+                onChange={next => { setPositioning(false); setTextDrawMode(false); setMarkSettings(next); }} selected={currentPage.overlays?.find(item => item.id === activeOverlayId)} disabled={!!busy} onClose={() => setMarkOpen(false)} onDuplicate={duplicateMark} onOpacity={opacity => updateOverlays((currentPage.overlays ?? []).map(item => item.id === activeOverlayId && !item.locked ? { ...item, opacity } : item))} onRemove={() => updateOverlays((currentPage.overlays ?? []).filter(item => item.id !== activeOverlayId || item.locked))}/>}
             <SplitReaderLayout direction={peerTab ? readerSplit?.direction : undefined}>
             {(peerTab && readerSplit ? readerSplit.tabs : [activeTabId]).map(tabId => {
                 const active = tabId === activeTabId;
@@ -1460,11 +1564,13 @@ ${tab.path}`} disabled={!!busy || tabModalOpen} onClick={() => activateTab(tab.i
                     {textSelectionActive && ready && !loading && <PageTextLayer key={`text-${page.id}`} page={page} disabled={!!busy || loading || printOpen}/>}
                     {editorOpen && textDrawMode && page.id === activeId && <TextToolLayer key={`text-draw-${page.id}`} source={textToolStyle} pageWidth={dimensions.width} pageHeight={dimensions.height} disabled={!!busy || !ready || loading}
                       onEditingChange={value=>{inlineEditingRef.current=value;setInlineEditing(value);}} onError={message=>notify(message,'error')} onCancel={()=>setTextDrawMode(false)}
-                      onCommit={item=>{const target=live.current.pages.find(value=>value.id===page.id);if(!target)return false;const result=updatePageOverlays(page.id,[...(target.overlays??[]),item]);if(result!==false){setTextDrawMode(false);setActiveOverlayId(item.id);}return result;}}/>}
-                    {(editorOpen || markOpen && markSettings.tool === 'select') && <OverlayHandles key={`overlay-${page.id}`} overlays={page.overlays ?? []} freeResize={markOpen} selectedId={page.id === activeId ? activeOverlayId : ''} onSelect={id => { setActiveId(page.id); setActiveOverlayId(id); }} pageWidth={dimensions.width} pageHeight={dimensions.height} onChange={(next, options) => updatePageOverlays(page.id, next, options)} onPreview={onPreview} onError={message => notify(message, 'error')} onEditingChange={value => { inlineEditingRef.current = value; setInlineEditing(value); }} disabled={!!busy || !ready || loading}/>}
-                    {(editorOpen || markOpen && markSettings.tool === 'select') && page.id === activeId && (page.overlays ?? []).filter(item => item.id === activeOverlayId && item.markSource).map(item => <EditableMarkHandles key={`nodes-${item.id}`} item={item} pageWidth={dimensions.width} pageHeight={dimensions.height} onPreview={onPreview} onChange={next => updatePageOverlays(page.id, (page.overlays ?? []).map(value => value.id === next.id ? next : value))} disabled={!!busy || !ready || loading}/>)}
-                    {markOpen && markSettings.tool !== 'select' && <MarkLayer key={`mark-${page.id}`} settings={markSettings} pageWidth={dimensions.width} pageHeight={dimensions.height} disabled={!!busy || !ready || loading} onBegin={() => { setActiveId(page.id); setActiveOverlayId(''); }} onComplete={(mark, settings) => void addDrawnMark(page.id, mark, settings)}/>}
-                    {originalOpen && page.id === currentPage.id && <OriginalContentHandles key={currentPage.id} page={currentPage} rendering={loading} eraseMode={originalEraseMode} layer={originalLayer} objects={visibleOriginal?.objects ?? []} contentEdits={currentPage.contentEdits ?? []} selectedId={originalSelected} onSelect={setOriginalSelected} onChange={updateContentEdits} pageWidth={dimensions.width} pageHeight={dimensions.height} inspectionKey={originalPlanKey} disabled={!!busy || !ready || loading || originalLoading || !visibleOriginal}/>}
+                      onCommit={item=>{const target=live.current.pages.find(value=>value.id===page.id);if(!target)return false;const result=updatePageOverlays(page.id,[...(target.overlays??[]),item]);if(result!==false){setTextDrawMode(false);setPositioning(markOpen);setActiveOverlayId(item.id);}return result;}}/>}
+                    {(editorOpen || markOpen) && !drawingMark && !textDrawMode && <OverlayHandles key={`overlay-${page.id}`} overlays={page.overlays ?? []} freeResize={markOpen} selectedId={page.id === activeId ? activeOverlayId : ''} onSelect={id => { setActiveId(page.id); setActiveOverlayId(id);
+                        if (editorOpen && page.overlays?.find(item => item.id === id)?.textSource) setContentTab('text');
+                    }} pageWidth={dimensions.width} pageHeight={dimensions.height} onChange={(next, options) => updatePageOverlays(page.id, next, options)} onPreview={onPreview} onError={message => notify(message, 'error')} onEditingChange={value => { inlineEditingRef.current = value; setInlineEditing(value); }} disabled={!!busy || !ready || loading}/>}
+                    {(editorOpen || markOpen) && !drawingMark && !textDrawMode && page.id === activeId && (page.overlays ?? []).filter(item => item.id === activeOverlayId && item.markSource).map(item => <EditableMarkHandles key={`nodes-${item.id}`} item={item} pageWidth={dimensions.width} pageHeight={dimensions.height} onPreview={onPreview} onChange={next => updatePageOverlays(page.id, (page.overlays ?? []).map(value => value.id === next.id ? next : value))} disabled={!!busy || !ready || loading}/>)}
+                    {markOpen && markSettings.tool !== 'select' && <MarkLayer paused={pausedMark} key={`mark-${page.id}`} settings={markSettings} pageWidth={dimensions.width} pageHeight={dimensions.height} disabled={!!busy || !ready || loading} onBegin={() => { setActiveId(page.id); setActiveOverlayId(''); }} onComplete={(mark, settings) => void addDrawnMark(page.id, mark, settings)}/>}
+                    {originalOpen && page.id === currentPage.id && <OriginalContentHandles onEditLine={id => { setOriginalSelected(id); setLineOpen(true); }} key={currentPage.id} page={currentPage} rendering={loading} eraseMode={originalEraseMode} layer={originalLayer} objects={visibleOriginal?.objects ?? []} contentEdits={currentPage.contentEdits ?? []} selectedId={originalSelected} onSelect={setOriginalSelected} onChange={updateContentEdits} pageWidth={dimensions.width} pageHeight={dimensions.height} inspectionKey={originalPlanKey} disabled={!!busy || !ready || loading || originalLoading || !visibleOriginal}/>}
                 </>;
                 }}/> : <PdfViewer captureView={capturePeerView} viewRestore={peerViewRestore} pages={panePages} zoom={value.zoom} navigation={null}
                     onZoom={zoom => rememberPeerReader(tabId, { zoom })} onSize={ignorePeerReaderSize}
@@ -1488,7 +1594,7 @@ ${tab.path}`} disabled={!!busy || tabModalOpen} onClick={() => activateTab(tab.i
     {/* OVERLAY_EDITOR_INTEGRATION: root mounts OverlayEditor with currentPage, pageDimensions and immutable commit here. */}
     {draggingFile && <div className="file-drop-overlay"><div><div className="drop-overlay-icon"><Upload size={32}/></div><h2>{t('松开，在新选项卡打开 PDF', 'Drop to open PDFs in new tabs')}</h2><p>{t('每份 PDF 独立打开；合并页面请使用“添加 PDF”。', 'Each PDF opens separately. Use Add PDF to merge pages.')}</p></div></div>}
     {busy && <div className="busy-pill" role="status"><LoaderCircle size={16} className="spin"/>{busy}</div>}
-    <div className="toast-stack" aria-live="polite">{toasts.map((toast) => <div key={toast.id} className={`toast ${toast.tone}`}>{toast.tone === 'success' ? <Check size={17}/> : toast.tone === 'error' ? <CircleAlert size={17}/> : <FileText size={17}/>}<span>{t(toast.message)}</span><button aria-label={t("关闭提示")} onClick={() => setToasts((items) => items.filter((item) => item.id !== toast.id))}><X size={14}/></button></div>)}</div>
+    <div className={editorOpen || originalOpen ? 'toast-stack beside-editor' : 'toast-stack'} aria-live="polite">{toasts.map((toast) => <div key={toast.id} className={`toast ${toast.tone}`}>{toast.tone === 'success' ? <Check size={17}/> : toast.tone === 'error' ? <CircleAlert size={17}/> : <FileText size={17}/>}<span>{t(toast.message)}</span><button aria-label={t("关闭提示")} onClick={() => setToasts((items) => items.filter((item) => item.id !== toast.id))}><X size={14}/></button></div>)}</div>
     {importRequest && <div className="modal-backdrop"><form className="modal import-modal" role="dialog" aria-modal="true" aria-labelledby="import-title" onSubmit={event => { event.preventDefault(); void submitImport(); }}>
         <button type="button" className="icon-button modal-close" onClick={() => { setImportRequest(null); setImportError(''); }} aria-label={t('取消导入', 'Cancel import')}><X size={18}/></button>
         <div className="modal-symbol"><FilePlus2 size={25}/></div><h2 id="import-title">{t('导入与合并 PDF', 'Import and merge PDFs')}</h2>
@@ -1505,20 +1611,27 @@ ${tab.path}`} disabled={!!busy || tabModalOpen} onClick={() => activateTab(tab.i
         {importError && <p className="form-error" role="alert">{importError}</p>}
         <div className="modal-actions"><button type="button" className="button secondary" onClick={() => { setImportRequest(null); setImportError(''); }}>{t('取消', 'Cancel')}</button><button type="submit" className="button primary">{t('导入页面', 'Import pages')}<ChevronRight size={15}/></button></div>
     </form></div>}
-    {closeRequest && !exportRequest && !busy && !closingRef.current && <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="close-title"><div className="modal-symbol"><Save size={26}/></div><h2 id="close-title">{closeRequest === 'document' ? t('关闭 PDF 前保存修改？', 'Save changes before closing this PDF?') : t('退出前保存这次修改？', 'Save changes before quitting?')}</h2><p className="modal-description">{closeRequest === 'application' && <strong className="exit-tabs-note">{t(`将逐一检查未保存的选项卡，当前：${title}。`, `Unsaved tabs are checked one by one. Current: ${title}.`)}<br/></strong>}{t('保存项目可保留文字、折点和源 PDF，方便继续编辑；保存 PDF 副本会将新增内容输出为图像。', 'Save a project to retain editable text, path nodes and source PDFs. Saving a PDF copy exports added content as images.')}</p><div className="replace-actions"><button className="button primary" disabled={!!busy} onClick={async () => { const action = closeRequest; if (await saveProject()) { await finishCloseDecision(action); } }}>{t("保存项目后关闭", "Save project and close")}</button><button className="button secondary" onClick={async () => { const action = closeRequest; if (await saveCopy()) { await finishCloseDecision(action); } }} disabled={!!busy}>{closeRequest === 'document' ? t('保存副本并关闭', 'Save copy and close') : t('保存副本并退出', 'Save copy and quit')}</button><button className="button secondary" onClick={() => void finishCloseDecision(closeRequest)} disabled={!!busy}>{closeRequest === 'document' ? t('不保存，关闭 PDF', 'Close PDF without saving') : t('不保存，退出', 'Quit without saving')}</button><button className="text-button" onClick={() => setCloseRequest(null)} disabled={!!busy}>{t('继续编辑', 'Keep editing')}</button></div></div></div>}
-    {editorOpen && currentPage && <OverlayEditor fragments={fragments} onFragmentsChange={setFragments} onPlaceFragments={placeFragments} initialTab={contentTab} onTabChange={setContentTab} drawingText={textDrawMode} onDrawText={()=>setTextDrawMode(value=>!value)} onTextStyleChange={setTextToolStyle} onTextEditingChange={inlineEditingChanged} key={currentPage.id} pageWidth={pageDimensions.width} pageHeight={pageDimensions.height} overlays={currentPage.overlays ?? []} selectedId={activeOverlayId} onSelect={setActiveOverlayId} onChange={updateOverlays} disabled={!!busy && !editorBusyRef.current} onError={message => notify(message, 'error')} onClose={() => { if (!busyRef.current) setEditorOpen(false); setTextDrawMode(false); }} onBusyChange={editorBusyChanged}/>}
+    {historyOpen && <div className="modal-backdrop recent-backdrop" onClick={e => { if (e.target === e.currentTarget) setHistoryOpen(false); }}><div role="dialog" aria-modal="true" aria-labelledby="recent-title">{recentPanel}</div></div>}
+    {closeRequest && !exportRequest && !busy && !closingRef.current && <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="close-title"><div className="modal-symbol"><Save size={26}/></div><h2 id="close-title">{closeRequest === 'document' ? t('关闭 PDF 前保存修改？', 'Save changes before closing this PDF?') : t('退出前保存这次修改？', 'Save changes before quitting?')}</h2><p className="modal-description">{closeRequest === 'application' && <strong className="exit-tabs-note">{t(`将逐一检查未保存的选项卡，当前：${title}。`, `Unsaved tabs are checked one by one. Current: ${title}.`)}<br/></strong>}{t('保存项目可保留文字、折点和源 PDF，方便继续编辑；保存 PDF 副本会将新增内容输出为图像。', 'Save a project to retain editable text, path nodes and source PDFs. Saving a PDF copy exports added content as images.')}</p><div className="replace-actions"><button className="button primary" disabled={!!busy} onClick={async () => { const action = closeRequest; if (await saveProject()) { await finishCloseDecision(action); } }}>{t("保存项目后关闭", "Save project and close")}</button><button className="button secondary" onClick={async () => { const action = closeRequest; if (await saveCopy()) { await finishCloseDecision(action); } }} disabled={!!busy}>{closeRequest === 'document' ? t('保存副本并关闭', 'Save copy and close') : t('保存副本并退出', 'Save copy and quit')}</button>{
+      !sources.some(source => source.protected) && <button className="button secondary draft-close" title={t('草稿包含源文件，保存在本机。可从历史记录中单独删除。','Drafts include source files, stored locally. Delete them from History.')} onClick={() => void keepAndClose(closeRequest)} disabled={!!busy}>{t('保留本机草稿并关闭', 'Keep local draft and close')}</button>}<button className="button secondary" onClick={() => void finishCloseDecision(closeRequest)} disabled={!!busy}>{closeRequest === 'document' ? t('不保存，关闭 PDF', 'Close PDF without saving') : t('不保存，退出', 'Quit without saving')}</button><button className="text-button" onClick={() => setCloseRequest(null)} disabled={!!busy}>{t('继续编辑', 'Keep editing')}</button></div></div></div>}
+    {editorOpen && currentPage && <OverlayEditor fragments={fragments} onFragmentsChange={setFragments} onPlaceFragments={placeFragments} initialTab={contentTab} onTabChange={next => { setContentTab(next); if (next !== 'text') setTextDrawMode(false); }} drawingText={textDrawMode} onDrawText={()=>setTextDrawMode(value=>!value)} onTextStyleChange={setTextToolStyle} onTextEditingChange={inlineEditingChanged} key={currentPage.id} pageWidth={pageDimensions.width} pageHeight={pageDimensions.height} overlays={currentPage.overlays ?? []} selectedId={activeOverlayId} onSelect={id => { setActiveOverlayId(id); if (id && markOpen) setPositioning(true); }}
+        onChange={next => {
+            const result = updateOverlays(next);
+            if (result !== false && markOpen && next.length > (currentPage.overlays?.length ?? 0)) setPositioning(true);
+            return result;
+        }} disabled={!!busy && !editorBusyRef.current} onError={message => notify(message, 'error')} onClose={() => { if (!busyRef.current) setEditorOpen(false); setTextDrawMode(false); }} onBusyChange={editorBusyChanged}/>}
     {originalOpen && currentPage && <OriginalContentEditor key={currentPage.id} eraseMode={originalEraseMode} onEraseMode={setOriginalEraseMode} layer={originalLayer} onLayerChange={layer => { setOriginalLayer(layer); setOriginalSelected(''); }} page={pageReference(currentPage)} pageWidth={pageDimensions.width} pageHeight={pageDimensions.height} objects={visibleOriginal?.objects ?? []} contentEdits={currentPage.contentEdits ?? []} selectedId={originalSelected} onSelect={setOriginalSelected} onChange={updateContentEdits} loading={originalLoading} error={originalError} warnings={visibleOriginal?.warnings ?? []} totalObjects={visibleOriginal?.totalObjects ?? 0} truncated={visibleOriginal?.truncated ?? false} inspectionKey={originalPlanKey} onRefresh={() => { originalInspectionRef.current = null; setOriginalRefresh(value => value + 1); }} onClose={() => { if (!busyRef.current) setOriginalOpen(false); }} onBusyChange={originalBusyChanged} onTextEditingChange={inlineEditingChanged} onError={message => notify(message, 'error')} disabled={!!busy && !originalBusyRef.current} onEditLines={() => setLineOpen(true)} onExtractFeature={() => setFeaturePage(currentPage)} onEraseRegions={() => setErasePage(currentPage)}/>}
     {pixelEdit && <ImageEditDialog image={pixelEdit.image} title={t('选中标记或图章','Selected mark or stamp')} onApply={applyPixelEdit} onClose={()=>setPixelEdit(null)} onBusyChange={documentToolsBusy}/>}
     {erasePage && <DeferredDialog onCancel={() => setErasePage(null)}><PageEraseDialog page={erasePage} onApply={applyEraseRegions} onClose={() => setErasePage(null)}/></DeferredDialog>}
     {featurePage && <DeferredDialog onCancel={() => setFeaturePage(null)}><PageEraseDialog page={featurePage} onFeature={applyFeature} onClose={() => setFeaturePage(null)}/></DeferredDialog>}
     {pageToolsOpen && <DeferredDialog onCancel={() => setPageToolsOpen(false)}><PageToolsDialog pages={pages} activeIndex={activeIndex} selectedIds={selection} title={title} onClose={() => setPageToolsOpen(false)} onBusyChange={documentToolsBusy} onPlan={next => { commit(next); setPageToolsOpen(false); notify(t('页面方案已更新，可撤销。', 'Page plan updated. You can undo it.'), 'success'); }} onGenerated={addGeneratedPages} onExport={parts => { setPageToolsOpen(false); void requestExport(parts); }}/></DeferredDialog>}
-    {lineOpen && currentPage && <DeferredDialog onCancel={() => setLineOpen(false)}><TextLineEditor page={currentPage} objects={visibleOriginal?.objects ?? []} loading={originalLoading || !visibleOriginal} onClose={() => setLineOpen(false)} onBusyChange={documentToolsBusy} onApplied={document => addGeneratedPages(document, [currentPage.id], 0)}/></DeferredDialog>}
+    {lineOpen && currentPage && <DeferredDialog onCancel={() => setLineOpen(false)}><TextLineEditor selectedObjectId={originalSelected} page={currentPage} objects={visibleOriginal?.objects ?? []} loading={originalLoading || !visibleOriginal} onClose={() => setLineOpen(false)} onBusyChange={documentToolsBusy} onApplied={document => addGeneratedPages(document, [currentPage.id], 0, true)}/></DeferredDialog>}
     {exportRequest && <DeferredDialog onCancel={cancelExport}><ExportDialog parts={exportRequest.parts} onClose={cancelExport} onSaved={finishedExport} onBusyChange={documentToolsBusy}/></DeferredDialog>}
     {printOpen && pages.length > 0 && <DeferredDialog onCancel={() => setPrintOpen(false)}><PrintDialog pages={pages} activeIndex={activeIndex} selectedIds={selection} title={title} onClose={() => { if (!busyRef.current) setPrintOpen(false); }} onBusyChange={printingBusyChanged} onNotify={notify}/></DeferredDialog>}
     {settingsOpen && <WindowsSettingsDialog onClose={() => setSettingsOpen(false)} onShortcuts={() => { setSettingsOpen(false); setShowShortcuts(true); }}/>} 
     {passwordRequest && <PasswordDialog request={passwordRequest} onAnswer={answerPassword}/>}
     {showShortcuts && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget)
-        setShowShortcuts(false); }}><div className="modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title"><button className="icon-button modal-close" aria-label={t("关闭快捷键")} onClick={() => setShowShortcuts(false)}><X size={18}/></button><div className="modal-symbol"><Keyboard size={26}/></div><h2 id="shortcuts-title">{t("让操作更顺手")}</h2><p className="modal-description">{t("几个熟悉的按键\uFF0C让整理文档更从容\u3002")}</p><div className="shortcut-list"><div><kbd>Ctrl + W</kbd><span>{t("关闭当前 PDF", "Close current PDF")}</span></div>{[[t("下一个 / 上一个选项卡", "Next / previous tab"), 'Ctrl + Tab / Ctrl + Shift + Tab'], [t("打开 PDF"), 'Ctrl + O'], [t("添加 PDF"), 'Ctrl + Shift + O'], [t("保存副本"), 'Ctrl + S'], [t("保存可编辑项目", "Save editable project"), 'Ctrl + Shift + S'], [t("打印与预览", "Print and preview"), 'Ctrl + P'], [t("查找文字"), 'Ctrl + F'], [t("撤销 / 重做"), 'Ctrl + Z / Ctrl + Shift + Z'], [t("选择全部页面"), 'Ctrl + A'], [t("旋转 / 删除页面"), 'R / Delete'], [t("前移 / 后移页面"), 'Alt + ↑ / Alt + ↓'], [t("上一页 / 下一页"), '← / →'], [t("放大 / 缩小"), 'Ctrl + + / Ctrl + −'], [t("适合宽度"), 'Ctrl + 0'], [t('适合整页', 'Fit whole page'), 'Ctrl + 1'], [t('鼠标位置缩放', 'Zoom at pointer'), t('Ctrl + 滚轮', 'Ctrl + wheel')], [t('连续阅读', 'Continuous reading'), t('滚轮 / 空格', 'Wheel / Space')]].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="shortcut-footnote">{t("按住 Ctrl 点击缩略图可多选\uFF0C按住 Shift 可连续选择\u3002")}</p></div></div>}
+        setShowShortcuts(false); }}><div className="modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title"><button className="icon-button modal-close" aria-label={t("关闭快捷键")} onClick={() => setShowShortcuts(false)}><X size={18}/></button><div className="modal-symbol"><Keyboard size={26}/></div><h2 id="shortcuts-title">{t("让操作更顺手")}</h2><p className="modal-description">{t("几个熟悉的按键\uFF0C让整理文档更从容\u3002")}</p><div className="shortcut-list"><div><kbd>Ctrl + W</kbd><span>{t("关闭当前 PDF", "Close current PDF")}</span></div>{[[t("下一个 / 上一个选项卡", "Next / previous tab"), 'Ctrl + Tab / Ctrl + Shift + Tab'], [t("恢复上次关闭", "Reopen closed"), 'Ctrl + Shift + T'], [t("历史记录", "History"), 'Ctrl + H'], [t("打开 PDF"), 'Ctrl + O'], [t("添加 PDF"), 'Ctrl + Shift + O'], [t("保存副本"), 'Ctrl + S'], [t("保存可编辑项目", "Save editable project"), 'Ctrl + Shift + S'], [t("打印与预览", "Print and preview"), 'Ctrl + P'], [t("查找文字"), 'Ctrl + F'], [t("撤销 / 重做"), 'Ctrl + Z / Ctrl + Shift + Z'], [t("选择全部页面"), 'Ctrl + A'], [t("旋转 / 删除页面"), 'R / Delete'], [t("前移 / 后移页面"), 'Alt + ↑ / Alt + ↓'], [t("上一页 / 下一页"), '← / →'], [t("放大 / 缩小"), 'Ctrl + + / Ctrl + −'], [t("适合宽度"), 'Ctrl + 0'], [t('适合整页', 'Fit whole page'), 'Ctrl + 1'], [t('鼠标位置缩放', 'Zoom at pointer'), t('Ctrl + 滚轮', 'Ctrl + wheel')], [t('连续阅读', 'Continuous reading'), t('滚轮 / 空格', 'Wheel / Space')]].map(([label, key]) => <div key={label}><span>{label}</span><kbd>{key}</kbd></div>)}</div><p className="shortcut-footnote">{t("按住 Ctrl 点击缩略图可多选\uFF0C按住 Shift 可连续选择\u3002")}</p></div></div>}
     {showWarnings && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget)
         setShowWarnings(false); }}><div className="modal warnings-modal" role="dialog" aria-modal="true" aria-labelledby="warnings-title"><button className="icon-button modal-close" aria-label={t("关闭文档提示")} onClick={() => setShowWarnings(false)}><X size={18}/></button><div className="modal-symbol amber"><CircleAlert size={26}/></div><h2 id="warnings-title">{t("文档处理提示")}</h2><p className="modal-description">{t("保存副本前\uFF0C请确认这些提示符合你的使用需求\u3002")}</p><div className="warnings-list">{warnings.map((warning, index) => <div key={index}><strong>{warning.source}</strong><p>{t(warning.message)}</p></div>)}</div><button className="button primary" onClick={() => setShowWarnings(false)}>{t("我知道了")}</button></div></div>}
   </div>;
