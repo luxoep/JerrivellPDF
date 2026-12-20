@@ -55,7 +55,7 @@ def run(page,url,dpr):
     page.keyboard.press('Control+z');page.wait_for_function('document.querySelectorAll(".continuous-stage [data-live-overlay]").length===1')
     page.keyboard.press('Control+Shift+z');page.wait_for_function('document.querySelectorAll(".continuous-stage [data-live-overlay]").length===3')
     # Switch to another PDF; the editor remounts, but the session tray and its names/order survive.
-    docs.nth(1).click();page.wait_for_function('document.querySelector(".reader-breadcrumb").textContent.includes("第二份")')
+    docs.nth(1).click();page.wait_for_function('document.querySelector(".workspace-documents button[aria-current=true]").textContent.includes("第二份") && document.querySelector(".page-navigation input").value==="4"')
     assert rows.nth(0).get_by_role('textbox',name='Fragment name').input_value()=='Renamed fragment'
     target=page.locator('.continuous-page').filter(has=page.locator('.pdf-sheet')).first
     # Use the currently visible target page, not a virtual overscan row outside the viewport.

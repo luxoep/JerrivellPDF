@@ -7,7 +7,7 @@
 
 The Windows x64 installer was tested as an in-place upgrade. [0.17.0 validation](docs/WORKSPACE-0.17.0.md#validation)
 
-Download the installer for Windows x64. Use the project source archive to build the tagged version and the user guide ZIP for the offline documentation captured at release. GitHub also provides its automatic source archive links. The versioned source package in the table below is the one covered by the release manifest and checksum list.
+The layout update keeps version 0.17.0. For the exact source used by the updated installer, use the **Jerrivell-PDF-0.17.0-source.zip** attachment or check out the full `commit` in the release manifest. The original `v0.17.0` tag and GitHub's automatic source archives still describe the first build, `693d749`. The guide ZIP includes updated offline documentation.
 
 The Windows installer bundles the matching PDFium runtime and license notices. The source archive includes the app source, original synthetic test fixtures, lockfiles, build scripts, notices and public documentation. The build scripts fetch and verify the pinned PDFium runtime. The separate third-party source supplement provides the recorded corresponding source archives and upstream licenses for the covered components. [Build guide](docs/BUILDING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
@@ -23,7 +23,7 @@ The 0.17.0 project's own code, documentation and original synthetic fixtures use
 
 已在本机核对校验值并进行 Windows x64 覆盖安装测试。[0.17.0 验证记录](docs/WORKSPACE-0.17.0.md#验证)
 
-Windows x64 用户可下载安装包。需要从发布标签构建时，下载版本源码包。需要离线阅读时，下载随该版本归档的使用指南。GitHub 发布页也会自动生成源码链接。下表的版本源码包对应本版的发布清单和校验清单。
+本次布局更新沿用 0.17.0。需要构建与当前安装包相同的源码时，请下载附件 **Jerrivell-PDF-0.17.0-source.zip**，或检出发布清单中 `commit` 字段对应的完整提交。原始标签 `v0.17.0` 和 GitHub 自动生成的源码压缩包保留首发提交 `693d749`。使用指南压缩包已同步更新。
 
 安装包内含匹配的 PDFium 运行库和许可声明。源码包包含应用代码、原创合成测试样本、锁文件、构建脚本、许可声明和公开文档。构建脚本会获取并核验固定版本的 PDFium。第三方源码补充包单独提供已登记的对应源码归档和上游许可。[构建说明](docs/BUILDING.zh-CN.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 

@@ -36,7 +36,7 @@ def fresh(page,url,mode='ready'):
     page.goto(url,wait_until='domcontentloaded',timeout=45000);page.wait_for_function('!!window.harness',timeout=30000);page.evaluate('(m)=>{stats.mode=m}',mode)
     page.get_by_role('button',name=re.compile('^Open PDF')).click();page.locator('.pdf-text-layer').first.wait_for();page.wait_for_timeout(250)
 def drag_box(page,x=.12,y=.17,w=.52,h=.12):
-    page.locator('.reader-top').get_by_role('button',name='Text box',exact=True).click()
+    page.locator('.workspace-toolbar').get_by_role('button',name='Text box',exact=True).click()
     layer=page.locator('.page-text-tool-layer');layer.wait_for();b=layer.bounding_box();page.mouse.move(b['x']+x*b['width'],b['y']+y*b['height']);page.mouse.down();page.mouse.move(b['x']+(x+w)*b['width'],b['y']+(y+h)*b['height'],steps=8);page.mouse.up()
     field=page.get_by_role('textbox',name='Edit text in place');field.wait_for();return field
 def save(page):
@@ -52,11 +52,11 @@ def selection(page,url):
 def direct_typing(page,url):
     fresh(page,url);field=drag_box(page);before=snap(page);field.fill('Direct typing 中文\nsecond line');page.wait_for_timeout(80);during=snap(page)
     assert during['images']==before['images'] and during['encodes']==before['encodes'],'Typing must not encode or register images'
-    page.locator('.reader-breadcrumb').click();page.wait_for_function('stats.images===1');assert field.count()==0
+    page.locator('.status-bar').click();page.wait_for_function('stats.images===1');assert field.count()==0
     overlays=save(page);assert len(overlays)==1 and overlays[0]['textSource']['content']=='Direct typing 中文\nsecond line'
     assert overlays[0]['textSource']['fontSize']==24 and overlays[0]['textSource']['padding']==0
     handle=page.locator('.overlay-placement-handle').first;handle.dblclick();field=page.get_by_role('textbox',name='Edit text in place');field.fill('Edited without Update')
-    page.locator('.reader-breadcrumb').click();page.wait_for_function('stats.images===2');page.evaluate('stats.saved=null');overlays=save(page)
+    page.locator('.status-bar').click();page.wait_for_function('stats.images===2');page.evaluate('stats.saved=null');overlays=save(page)
     assert overlays[0]['textSource']['content']=='Edited without Update'
     return {'drawAndType':True,'noRasterDuringTyping':True,'blurCommits':True,'existingDoubleClickEdits':True,'fontSize':24}
 def ime_and_shortcut(page,url):
@@ -77,12 +77,12 @@ def mixed_layout(page,url):
     caret_y=float(page.locator('.inline-text-caret').get_attribute('d').split(' ')[1].split('v')[0])
     first_y=float(page.locator('[data-inline-text-row]').first.get_attribute('y'))
     assert abs(caret_y-(first_y-24*.9))<.01,'End must keep its caret at the visible first-line end'
-    page.locator('.reader-breadcrumb').click();save(page)
+    page.locator('.status-bar').click();save(page)
     final=page.evaluate('harness.savedLines()');assert final==lines,(lines,final)
     assert snap(page)['saved']['pages'][0]['overlays'][0]['textSource']['content']==content
     return {'visibleLines':lines,'savedLines':final,'softWrapNotCopied':True,'nativeUndoRedo':True,'homeUsesVisibleLine':True}
 def overflow_guard(page,url):
-    fresh(page,url);field=drag_box(page,.12,.62,.14,.03);draft='Overflow 内容 '*200;field.fill(draft);page.locator('.reader-breadcrumb').click()
+    fresh(page,url);field=drag_box(page,.12,.62,.14,.03);draft='Overflow 内容 '*200;field.fill(draft);page.locator('.status-bar').click()
     assert field.is_visible() and field.input_value()==draft
     assert snap(page)['images']==0 and snap(page)['saved'] is None
     field.press('Escape');assert field.count()==0

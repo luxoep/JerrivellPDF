@@ -5,6 +5,12 @@
 
 ## English
 
+### Find the page controls
+
+The main toolbar groups **Select text** and **Text box** beside **Remove**. A filled button and the On or Off label indicate the selection mode. The left navigation, PDF view and right editor start directly below the toolbar. The layout restores 33 pixels of vertical reading space.
+
+Use the page field at the bottom to jump to a page. Hover over the page field to see the current source file in a merged document. Select a source in the sidebar to jump to it. When multiple pages are selected, click the selection count in the status bar to clear the selection.
+
 ### Navigate by heading
 
 When a PDF contains usable bookmarks, **Outline** opens automatically. Click a title to go to its page. A chevron folds or expands a section. Type part of a title in the filter to find a destination, including inside a folded section. Clear the filter to see the hierarchy again. Use **Pages** for thumbnails or **Find** for text in the document.
@@ -47,13 +53,22 @@ A draft contains document content and can be read by anyone with access to its f
 
 ### Validation
 
+- The updated 0.17.0 installer replaced the original 0.17.0 installation on Windows x64. The main toolbar stayed 36 CSS pixels high across 80 English and Chinese layout checks, at widths from 1,000 to 1,920 pixels. There was no gap above either editor.
+- In the installed application, we switched between original editing, text boxes and text selection with the sidebar open and collapsed. We used the bottom page field to jump to page 137 of a 274-page copy, cleared the selection of all pages, changed zoom and reopened the file at page 137.
+
 - The build passed 34 front-end groups, 98 Rust tests and 10 native integration groups. All 10 groups also passed against the upgraded Windows x64 installation. The default PDF handler stayed unchanged. The Windows dependency license check passed.
 - 144 browser cases covered the interface, with simulated native calls where needed. Cases included a large outline, switching from a polyline to a stamp and back, a failed draft write, and reopening a tab at the saved page and zoom.
-- In the installed app, a generated four-page document opened with a nested outline. After editing a line under a highlight and adding a stamp, closing with a draft, quitting and reopening returned to page 2. An independent read of the draft confirmed that the replacement text was selectable and both overlays had distinct IDs.
+- During the initial 0.17.0 release check, a generated four-page document opened with a nested outline. After editing a line under a highlight and adding a stamp, closing with a draft, quitting and reopening returned to page 2. An independent read of the draft confirmed that the replacement text was selectable and both overlays had distinct IDs.
 - A local 274-page test document had no usable bookmarks. The outline check agreed with a second reader on both documents. All 277 pages of a rearranged and edited export matched the expected renders when reopened. The input was unchanged.
-- Print raster checks passed. The optional read-only printer check passed with OneNote (Desktop). Microsoft XPS Document Writer settings could not be read on this PC (Windows error 3). No physical print job was submitted.
+- Print raster checks passed. The optional read-only printer check passed with OneNote (Desktop). The initial 0.17.0 test could not read Microsoft XPS Document Writer settings on this PC (Windows error 3). No physical print job was submitted.
 
 ## 简体中文
+
+### 查找常用操作
+
+「选字」和「文本框」已移到主工具栏的「删除」右侧。选字开启时按钮有实色底和「已开启」提示。左侧导航、阅读区和右侧编辑面板紧贴工具栏下沿，省去重复的文件名和页码栏，阅读区域增加 33 像素高度。
+
+在底部输入页码并按 Enter 跳页。合并多份文件时，悬停在页码框上可查看当前来源文件名，也可从左侧列表切换来源。选中多页后，点击底部状态栏里的选中页数即可清除选择。
 
 ### 按标题阅读
 
@@ -97,8 +112,11 @@ PDF 带有可用书签时，左侧自动显示「目录」。点击标题跳到�
 
 ### 验证
 
+- Windows x64 上用本次安装包覆盖安装首发 0.17.0。中英文界面共核验 80 种布局，窗口宽度覆盖 1,000 至 1,920 像素。主工具栏保持 36 个 CSS 像素高，两种编辑面板上方均无空隙。
+- 在安装版中切换编辑原文、文本框和选字，测试收起和展开侧栏。使用底部页码跳转到 274 页文档副本的第 137 页，选中全部页面后从状态栏取消选择。调整缩放并关闭重开，仍定位在第 137 页。
+
 - 构建验证通过前端 34 组、Rust 98 项和原生集成 10 组。Windows x64 覆盖升级后，安装版再次通过全部 10 组原生集成测试，默认 PDF 打开方式保持不变。Windows 依赖许可检查通过。
 - 144 项浏览器用例覆盖界面交互，部分用例模拟原生调用。测试包括长目录、折线绘制中切换图章再续画、草稿写入失败以及重开后恢复页码和缩放。
-- 安装版打开带嵌套书签的四页测试文档后自动显示目录。在第 2 页添加高亮和图章、修改文字行，保留草稿、退出程序、重启并恢复后回到第 2 页。独立读取草稿确认新文字可选取，高亮与图章的对象编号各自独立。
+- 首发版实测时，打开带嵌套书签的四页测试文档后自动显示目录。在第 2 页添加高亮和图章、修改文字行，保留草稿、退出程序、重启并恢复后回到第 2 页。独立读取草稿确认新文字可选取，高亮与图章的对象编号各自独立。
 - 本机另测一份没有可用书签的 274 页文档。两种读取方式对两份文档的书签目标判断一致。调整页序并编辑后导出 277 页，重新打开逐页核对渲染结果均符合预期，原文件未改动。
-- 打印图像生成通过验证。另行运行的只读打印驱动测试在 OneNote (Desktop) 上通过。本机无法读取 Microsoft XPS Document Writer 设置，Windows 返回错误 3。未提交实体打印任务。
+- 打印图像生成通过验证。另行运行的只读打印驱动测试在 OneNote (Desktop) 上通过。首发版测试时本机无法读取 Microsoft XPS Document Writer 设置，Windows 返回错误 3。未提交实体打印任务。

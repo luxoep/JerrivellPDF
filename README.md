@@ -15,7 +15,9 @@ An open-source PDF workspace for Windows x64. Read, edit, print and compare docu
 
 ### What's new in 0.17.0
 
-- **Navigate a long PDF.** Files with usable bookmarks open in **Outline**. Filter headings or switch to **Pages** for thumbnails. The smaller toolbar leaves more room for the drawing.
+**Layout update, same version.** The updated installer puts **Select text** and **Text box** next to **Remove** and docks both editors below the toolbar. If you already have 0.17.0, save your work, exit the app and run the current installer to get this layout. [Match the source and installer](PUBLICATION.md#english)
+
+- **Navigate a long PDF.** Files with usable bookmarks open in **Outline**. Filter headings or switch to **Pages** for thumbnails. Use the page number at the bottom to jump directly to a page.
 - **Stamp while marking.** With **Mark** active, open **Stamp**, place the stamp, move it and choose **Resume marking**. You can even finish a polyline you started before stamping.
 - **Edit on the page.** In **Edit original**, click text to edit an object or double-click to edit the line. Expand **Object list** for hard-to-reach objects. Line edits retain editable stamps and marks.
 - **Return to a document.** Press `Ctrl+Shift+T` to reopen a closed tab or `Ctrl+H` for history. When closing an edited file, choose **Keep local draft and close** to retain its editable contents. [Workspace guide](docs/WORKSPACE-0.17.0.md)
@@ -58,7 +60,9 @@ Jerrivell PDF 是面向日常文档和机械图纸的 Windows x64 开源 PDF 工
 
 ### 0.17.0 更新内容
 
-- **长文档按目录阅读。** 有可用书签时自动展开「目录」，可按标题筛选。切换到「页面」查看缩略图。顶部工具区已收紧，给图纸留出更多空间。
+**本次布局更新沿用 0.17.0。** 「选字」与「文本框」移到「删除」右侧，编辑面板紧贴工具栏。已经安装 0.17.0 的用户可保存工作并退出程序，再用当前安装包覆盖安装。[核对源码与安装包](PUBLICATION.md#简体中文)
+
+- **长文档按目录阅读。** 有可用书签时自动展开「目录」，可按标题筛选。切换到「页面」查看缩略图。在底部输入页码即可跳页。
 - **边标记边盖章。** 在「标记」中打开「图章」，放置并移动后点「继续标记」。画到一半的折线也能接着画。
 - **在页面上改文字。** 进入「编辑原文」，单击文字修改对象，双击编辑所在行。难以点选的内容可从「对象列表」选择。修改文字行后图章和标记仍可单独编辑。
 - **快速恢复。** 按 `Ctrl+Shift+T` 重开上次关闭的文档，按 `Ctrl+H` 查看历史记录。关闭有修改的文档时，选「保留本机草稿并关闭」可留存可编辑内容。[工作区指南](docs/WORKSPACE-0.17.0.md#简体中文)

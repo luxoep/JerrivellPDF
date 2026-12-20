@@ -19,12 +19,13 @@
 
 ## 准备源码和依赖
 
-需要构建公开发行版的源码时，克隆后切换到 `v0.17.0`。日常开发使用默认检出的分支。
+需要构建布局更新版时，请使用 [0.17.0 发布页](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.17.0) 的版本源码附件，或克隆后检出发布清单中的提交。原始标签仍指向首发构建。日常开发使用默认检出的分支。
 
 ```powershell
 git clone https://github.com/luxoep/JerrivellPDF.git
 Set-Location JerrivellPDF
-# 可选：git switch --detach v0.17.0
+# 构建布局更新版时，将 COMMIT 换成发布清单中的提交值后再执行
+# git switch --detach COMMIT
 npm.cmd ci
 npm.cmd run setup:pdfium
 cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml

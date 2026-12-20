@@ -466,11 +466,6 @@
   backdrop-filter: none;
 }
 
-.oe-panel,
-.original-editor {
-  top: var(--workspace-panel-top, 148px);
-}
-
 @keyframes jerrivell-overlay-enter {
   from { background-color: #21374400; }
   to { background-color: #21374454; }
@@ -610,21 +605,26 @@
 .app-shell .document-tab-new { width:27px; height:26px; margin-bottom:1px }
 .app-shell .document-tab-close { width:22px; height:22px; margin-right:3px }
 .app-shell .workspace-toolbar { min-height:36px; height:auto; padding:4px 10px; gap:6px }
-.app-shell .toolbar-center { position:static; transform:none; min-width:0; flex:1; display:flex; justify-content:center }
-.app-shell .toolbar-group { flex:none; gap:3px }
-.app-shell .toolbar-group :is(.tool-button,.icon-button,.warning-button), .app-shell .reader-top .tool-button { height:26px; min-height:26px; font-size:11px; gap:4px; padding:0 8px; border-radius:5px; white-space:nowrap }
+.app-shell .toolbar-group { flex:none; max-width:100%; gap:3px }
+.app-shell .toolbar-group :is(.tool-button,.icon-button,.warning-button) { height:26px; min-height:26px; font-size:11px; gap:4px; padding:0 8px; border-radius:5px; white-space:nowrap }
 .app-shell .toolbar-group .icon-button { padding:0; width:26px }
-.app-shell .toolbar-group .tool-button.active, .app-shell .reader-top .resume-mark { background:#dcefeb; color:#135f58 }
+.app-shell .document-actions .tool-button.active, .app-shell .history-tools .resume-mark { background:#dcefeb; color:#135f58 }
 .app-shell .toolbar-divider { margin:0 5px; height:16px }
-.app-shell .reader-top { padding:0 11px; gap:7px; height:33px }
-.app-shell .reader-top .tool-button { height:24px; min-height:24px; flex:none }
-.app-shell .reader-top .reader-breadcrumb { min-width:0; overflow:hidden }
-.app-shell .reader-top .sidebar-toggle { margin:0 }
+.app-shell .selection-pill:hover { background:#f4d99c; color:#673c1e }
+@media(max-width:1260px) {
+  .app-shell .workspace-toolbar:has(.resume-mark) .export-button span { display:none }
+  .app-shell .workspace-toolbar:has(.resume-mark) .toolbar-group { gap:2px }
+  .app-shell .workspace-toolbar:has(.resume-mark) .tool-button { padding-inline:5px }
+}
 .app-shell .reader-bottom { min-height:36px; height:auto; padding:3px 12px }
 .app-shell .reader-bottom .zoom-controls { gap:3px }
 .app-shell .status-bar { padding:0 12px; height:21px }
-.app-shell .workspace-body.editor-open { padding-right:350px }
-.app-shell :is(.oe-panel,.original-editor) { width:340px; right:6px; bottom:26px; border-radius:8px; box-shadow:0 4px 18px #32475412 }
+/* Dock both editors in the same flex row as the page. Tab and toolbar
+   heights can change without a measured offset or a reserved gutter. */
+.app-shell .workspace-body > :is(.oe-panel,.original-editor) {
+  position:relative; inset:auto; flex:none; align-self:stretch; width:340px; min-height:0;
+  border:0; border-left:1px solid var(--border); border-radius:0; box-shadow:none;
+}
 html[lang] .app-shell .document-panel { width:222px }
 .app-shell .document-panel-heading { gap:4px; height:33px; padding:0 7px }
 .app-shell .document-panel-heading > span { margin-left:auto; font-size:10px; white-space:nowrap }
@@ -651,7 +651,8 @@ html[lang] .app-shell .document-panel { width:222px }
 .bookmark-toggle[aria-expanded=true] svg { transform:rotate(90deg) }
 .bookmark-row .bookmark-target span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .bookmark-target small { font-size:10px; opacity:.8; margin-right:6px; font-variant-numeric:tabular-nums }
-.app-shell .mark-toolbar { padding:5px 8px; gap:4px 8px; position:relative }
+.app-shell .mark-toolbar { padding:5px 38px 5px 8px; gap:4px 8px; position:relative }
+.app-shell .mark-toolbar .mark-close { top:5px; right:6px }
 .app-shell .mark-tool-buttons, .app-shell .mark-style-controls { gap:3px; flex-wrap:wrap; min-width:0; max-width:100% }
 .app-shell .mark-toolbar .mark-tool { height:26px; padding-inline:5px; min-width:25px; gap:3px }
 .app-shell .mark-toolbar .mark-hint { font-size:10px; line-height:1.35; padding-top:0; color:#627884 }
@@ -671,8 +672,7 @@ html[lang] .app-shell .document-panel { width:222px }
 @media(max-width:1220px) {
   .app-shell .app-header .floating-navigation .rail-button { padding-inline:5px }
   .app-shell .app-header .header-actions .button { padding-inline:7px }
-  .app-shell .workspace-body.editor-open { padding-right:330px }
-  .app-shell :is(.oe-panel,.original-editor) { width:320px }
+  .app-shell .workspace-body > :is(.oe-panel,.original-editor) { width:320px }
   html[lang] .app-shell .document-panel { width:210px }
   .app-shell .toolbar-group .tool-button { padding-inline:6px }
   .app-shell .mark-tool-buttons .mark-tool > span { display:none }
@@ -681,8 +681,8 @@ html[lang] .app-shell .document-panel { width:222px }
   .app-shell .app-header .header-title { gap:6px }
   .app-shell .toolbar-group .tool-button { padding-inline:4px }
   .app-shell .toolbar-group { gap:1px }
+  .app-shell .toolbar-divider { margin-inline:3px }
   .app-shell .editor-open .reader-bottom { padding-inline:5px; gap:5px }
-  .app-shell .editor-open .reader-top .reader-mode-state { display:none }
   .app-shell .editor-open .reader-bottom .zoom-controls { gap:0 }
 }
 .app-shell main.welcome { margin:0; padding:clamp(20px,5vw,84px); display:grid; place-items:center; flex:1; overflow:auto; background:#f6f6f1; max-width:none; width:100%; min-height:0 }

@@ -19,12 +19,13 @@ The desktop build targets **Windows x64**. Run the commands below from the repos
 
 ## Prepare the checkout
 
-To reproduce the source of the public release, select tag `v0.17.0` after cloning. Use the default checkout for development.
+Use the versioned source ZIP attached to the [0.17.0 release](https://github.com/luxoep/JerrivellPDF/releases/tag/v0.17.0) for the layout update. If cloning, check out the commit in the release manifest for the same source. The original tag points to the first build. Use the default checkout for development.
 
 ```powershell
 git clone https://github.com/luxoep/JerrivellPDF.git
 Set-Location JerrivellPDF
-# Optional: git switch --detach v0.17.0
+# For the layout update, replace COMMIT with the manifest commit before running
+# git switch --detach COMMIT
 npm.cmd ci
 npm.cmd run setup:pdfium
 cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml

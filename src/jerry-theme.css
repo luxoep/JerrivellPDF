@@ -7,9 +7,9 @@ button:focus-visible,a:focus-visible{outline-color:#9a603d}
 input,select,textarea{accent-color:#486f8b}
 .app-header{background:#fffdf6;border-bottom-color:#dbd3c0}
 .app-header h1,.welcome-copy h2,.wordmark{color:#2b4053}
-.app-header p,.privacy-pill,.reader-top,.reader-bottom,.app-footer{color:#687c86}
+.app-header p,.privacy-pill,.reader-bottom,.app-footer{color:#687c86}
 .privacy-pill{background:#edf0dc;color:#536b56}
-.toolbar,.reader-top,.reader-bottom,.sidebar,.page-sidebar,.app-footer{background:#fffdf6;border-color:#dbd3c0}
+.toolbar,.reader-bottom,.sidebar,.page-sidebar,.app-footer{background:#fffdf6;border-color:#dbd3c0}
 .workspace-body,.workspace,.page-stage,.reader-viewport{background:#ede9df}
 .nav-rail,.app-rail{background:#2b4053}
 .rail-button{color:#b7c9d2}.rail-button.active{background:#486577;color:#fff3d5}.rail-button.active:before{background:#e9bc78}
@@ -58,7 +58,7 @@ input,select,textarea{accent-color:#486f8b}
 .icon-button:hover:not(:disabled),.tool-button:hover:not(:disabled),.fit-button:hover:not(:disabled){background:#e7eff3;color:#365a74}
 .selection-pill{background:#f5e5c2;color:#825638}.thumbnail-item.is-active,.thumbnail-item.is-selected{background:#e7eff3;border-color:#789bb0}
 .thumbnail-item.is-drop-target{border-color:#9a603d}.thumbnail-check.checked{background:#486f8b;border-color:#486f8b}.thumbnail-current-dot{background:#9a603d}
-.thumbnail-number,.panel-footnote,.paper-dimensions,.reader-breadcrumb{color:#687c86}.page-viewport{background:#ede9df}
+.thumbnail-number,.panel-footnote,.paper-dimensions{color:#687c86}.page-viewport{background:#ede9df}
 .dt-modal,.image-workbench{background:#fffdf6;color:#293c4a;border-color:#dbd3c0}
 .dt-header,.dt-footer,.image-workbench header,.image-workbench footer,.image-workbench-options,.oe-header,.oe-footer{background:#fffdf6;border-color:#dbd3c0}
 .dt-modal h2,.dt-modal h3,.image-workbench h2,.oe-header strong,.oe-section h3{color:#2b4053}

@@ -5,7 +5,7 @@
 
 Get the Windows x64 installer, corresponding source and other release files from the release for your version. Each archived release retains the license it shipped with. [Latest release](https://github.com/luxoep/JerrivellPDF/releases/latest) · [How to verify a download](../PUBLICATION.md#english)
 
-**0.17.0** opens usable outlines automatically. Mark and stamp together, double-click original text for line edits, and restore closed files or saved drafts from the home screen. [Workspace guide](WORKSPACE-0.17.0.md)
+**0.17.0** opens usable outlines automatically. The same-version layout update moves text tools next to Remove, keeps page navigation at the bottom and aligns both side panels with the reader. Mark and stamp together, double-click original text for line edits, and restore closed files or saved drafts from the home screen. [Workspace guide](WORKSPACE-0.17.0.md)
 
 **0.16.3** brings adjustable selections to **Erase page regions** in **Mark** and **Edit original**. Choose between clipping images and covering original content in white. The reader retains the page during same-sheet edits, and the editor avoids parsing the text layer for each object. [Editing guide and limitations](EDITING-0.16.3.md)
 
