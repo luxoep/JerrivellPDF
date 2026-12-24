@@ -9,6 +9,14 @@ A local, open-source Windows workspace for PDF editing and SOLIDWORKS drawing re
 
 **SOLIDWORKS trial branch.** A-series builds use the drawing review workspace for native `.SLDDRW` files. For the regular PDF-to-PDF comparison workspace and stable installers, use `main`. [Development branches](docs/BRANCHES.md)
 
+### 0.16.2A8 · Drawing checks and recent workspaces
+
+- Compare Ra finishes against eight agreed pairs, keep angle values in degrees and read GD&T frames with their tolerance zones, modifiers and ordered datums.
+- Check note text, thread specifications, hole limits, drill depth and thread depth separately. The evidence panel highlights changed text.
+- Choose **Recent** in either window. Reopen saved PDFs or projects with page, zoom and split view, or rerun a drawing pair with its filters and export scope. PDM selections are checked against the current vault before comparing.
+
+[Windows x64 installer](installers/) · [Upgrade and restore](docs/QUICK_START.md#recent-files-and-restore) · [Drawing checks](docs/SOLIDWORKS.md#reading-the-results)
+
 ### 0.16.2A7 · Verified copies for PDM history
 
 Comparison and annotated PDF export now wait for the retrieved file to settle. If PDM leaves a complete copy writable, Jerrivell PDF creates a separate read-only copy outside the vault and checks that its SHA-256 matches. Errors identify the affected version and distinguish missing, empty, locked and incomplete copies. A size mismatch shows the expected and received byte counts. [Windows x64 installer](installers/) · [Installation](docs/QUICK_START.md) · [Copy checks](docs/SOLIDWORKS.md#pdm-copy-checks)
@@ -81,6 +89,14 @@ Report problems with the app version, Windows version and steps to reproduce. Us
 一个面向 PDF 文档和 SOLIDWORKS 工程图的 Windows 开源工作台。PDF 阅读、编辑、打印及工程图单位核对都在本机执行。
 
 **SOLIDWORKS 试用分支。** A 系列在「图纸核对」工作区处理原生 `.SLDDRW`。常规 PDF 对 PDF 的对比工作区及稳定版安装包由 `main` 提供。[分支维护说明](docs/BRANCHES.md#简体中文)
+
+### 0.16.2A8 · 图纸核对与工作区恢复
+
+- 按约定的八组对照值校验 Ra，角度按度数核对。形位公差按框显示公差区、修饰符和有序基准。
+- 分别核对说明文字、螺纹规格、孔径范围、孔深及螺纹深度，详情中高亮变化的文字。
+- 两个窗口都可点击「最近」。PDF 可重开已保存文件和项目，恢复页码、缩放与分屏。图纸会重新核对并恢复筛选和导出范围。PDM 先核实库内文件和所选版本。
+
+[Windows x64 安装包](installers/) · [升级与恢复](docs/QUICK_START.zh-CN.md#最近访问与恢复) · [图纸核对说明](docs/SOLIDWORKS.md#如何阅读结果)
 
 ### 0.16.2A7 · 改进 PDM 取档兼容性与完整性校验
 

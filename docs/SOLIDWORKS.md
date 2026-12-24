@@ -12,6 +12,15 @@
 
 The rules implemented in the A-series follow ConversionMaster 0.1.3. Dimensions and geometric tolerances use one fewer displayed decimal place than the inch annotation, and rounded integers may omit trailing zeros. Thread hole ranges round the lower limit up and the upper limit down. Angular values are retained, roughness uses eight Ra equivalence groups, pre- and post-plating annotations are checked separately, and mass and area follow the decimal places displayed on the metric drawing. Confirm questionable items against the drawing and applicable engineering rules.
 
+## Reading the results
+
+- **Ra** uses the following µin → µm pairs. 500 → 12.5, 250 → 6.3, 125 → 3.2, 63 → 1.6, 48 → 1.2, 32 → 0.8, 16 → 0.4 and 4 → 0.1. The exact column uses 0.0254. The expected column uses the table. A single printed value can occupy either native limit slot. Separate printed limits keep their roles. Unlabelled numeric notes, unknown parameters and values outside the table need review.
+- **Angles** keep their original degrees. Decimal equivalents such as 90° and 90.00° match. The reader recognizes the SOLIDWORKS degree tag, decimal angle tolerances and mixed diameter/angle notes. Check overridden values and degrees/minutes/seconds manually.
+- **GD&T** shows readable frames in drawing order. Compare the symbol, diameter indicator, tolerance, material modifiers and datum order. Multi-frame values are converted individually. If a frame cannot be displayed faithfully, inspect the original annotation.
+- **Notes and threads** preserve wording, identifiers, quantities, thread family, pitch or threads per inch, and class. Only the associated dimensional fields are converted. For example, 3/8-16 UNC-2B stays unchanged while a .307–.326 in hole range becomes 7.80–8.28 mm. Read drill and thread depths separately. A changed title-block date appears as a text difference.
+
+The inch-to-millimeter rules apply to drawing pairs. PDM history checks saved annotations in the same unit. **Recent** reruns a completed review on the files currently available. [Restore instructions](QUICK_START.md#recent-files-and-restore)
+
 ## Compare versions from PDM
 
 1. Sign in to the local SOLIDWORKS PDM Professional vault view in Windows. In **Drawing Review**, switch to **PDM version history** and choose one `.SLDDRW` from that view.
@@ -23,14 +32,14 @@ The version picker lists the check-ins returned by PDM. The app retrieves the ex
 
 ## When PDM history loads but retrieval stalls
 
-1. Install the full **0.16.2A7** package on each affected PC and sign in to its local PDM vault view. **PDM history loaded** confirms that the list was read. Access to the contents of each selected version is checked during retrieval.
+1. Install the full **0.16.2A8** package on each affected PC and sign in to its local PDM vault view. **PDM history loaded** confirms that the list was read. Access to the contents of each selected version is checked during retrieval.
 2. Watch the version and elapsed time. A first retrieval can take longer while the client loads add-ins. If a PDM window is detected, press **Alt+Tab** to inspect the message. If an add-in reports an error, follow your site's PDM support instructions. The app never dismisses those prompts for you.
 3. Comparison and PDF export share the same retrieval rules. A growing transfer, a new version or opening or closing the PDM window restarts the ten-minute inactivity timer. The whole retrieval has a 30-minute limit. You can cancel during retrieval.
 4. If retrieval fails, record the version and any numeric error code. For an access denial, ask the vault administrator to verify access to that check-in. For a timeout, check the client prompts and archive connection. Refresh the history if the version is missing. The app never substitutes the cached or latest drawing.
 
 ## PDM copy checks
 
-After the PDM client returns, A7 allows up to five seconds per version for the file to appear and settle. It checks the selected version, check-in time and byte count. The file must be local, nonempty and readable without a concurrent writer. If the copy is still writable, A7 creates a separate read-only file outside the vault and compares its SHA-256 with the retrieved bytes. The app checks the hash before and after reading and checks the target again for export. This detects changes after retrieval. It does not certify the contents of the server archive.
+After the PDM client returns, Jerrivell PDF allows up to five seconds per version for the file to appear and settle. It checks the selected version, check-in time and byte count. The file must be local, nonempty and readable without a concurrent writer. If the copy is still writable, Jerrivell PDF creates a separate read-only file outside the vault and compares its SHA-256 with the retrieved bytes. The app checks the hash before and after reading and checks the target again for export. This detects changes after retrieval. It does not certify the contents of the server archive.
 
 | Message | Next step |
 | --- | --- |
@@ -61,6 +70,15 @@ After the PDM client returns, A7 allows up to five seconds per version for the f
 
 已确认的规则沿用 ConversionMaster 0.1.3。尺寸及形位公差按英制实标精度减一位，圆整后的整数允许省略末尾零。螺纹孔区间下限进位、上限舍去。角度保留数值，粗糙度按八组 Ra 对照，镀前与镀后分别核对，重量和面积按公制实标的小数位校验。证据不足时进入待确认，请按原图及适用的工程规则复核。
 
+### 如何阅读结果
+
+- **Ra 粗糙度**按八组 µin → µm 对照。500 → 12.5、250 → 6.3、125 → 3.2、63 → 1.6、48 → 1.2、32 → 0.8、16 → 0.4、4 → 0.1。「精确换算」使用 0.0254，「公制应为」使用对照表。单值符号兼容上下限栏位差异，双值保留上下限含义。缺少参数依据的纯数字说明、其他参数和表外值需人工确认。
+- **角度**保持原始度数，90° 与 90.00° 等值。识别 SOLIDWORKS 度数标记、十进制角度公差，以及同一说明中的直径和角度。覆盖值和度分秒格式仍需复核。
+- **形位公差**按图面顺序显示可读的公差框，核对形位符号、直径标记、公差值、材料条件修饰符和基准顺序。多框逐个换算，不能可靠还原的内容请查看原标注。
+- **文字与螺纹孔**核对措辞、编号、孔数量、螺纹系列、牙数或螺距及等级，仅换算关联的尺寸。例如 3/8-16 UNC-2B 保持原规格，孔径 .307–.326 in 对应 7.80–8.28 mm。孔深和螺纹深度分别核对。标题栏日期变化属于文字差异。
+
+英制转公制规则用于两张图纸之间的核对。PDM 历史对比仍按相同单位检查两个版本保存的标注。「最近」会使用当前可读取的文件重新运行已完成的对比。[恢复指引](QUICK_START.zh-CN.md#最近访问与恢复)
+
 ### 对比 PDM 历史版本
 
 1. 在 Windows 的 SOLIDWORKS PDM Professional 客户端登录本机库视图。在「图纸核对」切换到「PDM 历史版本」，从该视图选择一份 `.SLDDRW`。
@@ -72,14 +90,14 @@ After the PDM client returns, A7 allows up to five seconds per version for the f
 
 ### 能读取 PDM 历史但取档缓慢时
 
-1. 在受影响的电脑上安装 **0.16.2A7** 完整安装包，登录本机 PDM 库视图。「已读取 PDM 历史」表示已取得版本列表。能否读取每个版本的图纸内容，要在取档时确认。
+1. 在受影响的电脑上安装 **0.16.2A8** 完整安装包，登录本机 PDM 库视图。「已读取 PDM 历史」表示已取得版本列表。能否读取每个版本的图纸内容，要在取档时确认。
 2. 查看当前取档版本和已等待时间。首次取档时，客户端可能需要较长时间加载插件。若程序提示有 PDM 窗口，按 **Alt+Tab** 切换查看。遇到插件报错时，请按照所在单位的 PDM 支持流程处理。程序不会代为确认弹窗。
 3. 历史对比和导出标注 PDF 使用相同的取档规则。传输量增加、开始取下一版、PDM 窗口打开或关闭，都会重新计算 10 分钟的无进展等待时间。单次取档总时限为 30 分钟，等待时可取消。
 4. 取档失败时请记录版本号和界面显示的错误码。若明确提示拒绝访问，请联系管理员核对该签入版的读取权限。若提示超时，请检查客户端提示和归档服务器连接。若找不到所选版本，请刷新历史。程序不会用本机缓存或最新版替代所选版本。
 
 ### PDM 副本校验
 
-PDM 客户端返回后，A7 为每个版本最多等待 5 秒，确认文件已生成且写入稳定。程序核对所选版本号、签入时间和字节数，要求副本位于本机、非空且读取时没有其他程序写入。若副本仍可写，程序会在库外创建独立只读副本，核对两者的 SHA-256。程序还会在读取前后校验文件，导出时重新校验目标版。这些检查可以发现取档后的内容变化，无法证明服务器上的原始归档本身正确。
+PDM 客户端返回后，程序为每个版本最多等待 5 秒，确认文件已生成且写入稳定。程序核对所选版本号、签入时间和字节数，要求副本位于本机、非空且读取时没有其他程序写入。若副本仍可写，程序会在库外创建独立只读副本，核对两者的 SHA-256。程序还会在读取前后校验文件，导出时重新校验目标版。这些检查可以发现取档后的内容变化，无法证明服务器上的原始归档本身正确。
 
 | 界面提示 | 建议操作 |
 | --- | --- |

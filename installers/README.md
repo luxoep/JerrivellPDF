@@ -9,6 +9,7 @@ Download and run a Windows x64 installer. The installers are unsigned and requir
 
 | Version | Windows x64 installer |
 | --- | --- |
+| **0.16.2A8** · Check Ra, angles, GD&T, notes and thread specifications. Restore PDF and drawing workspaces. | [Download 0.16.2A8](https://raw.githubusercontent.com/luxoep/JerrivellPDF/6d07efa6753bc658630361f35fe41887d19df342/installers/Jerrivell%20PDF_0.16.2A8_x64-setup.exe) |
 | **0.16.2A7** · Verify writable PDM copies and show version-specific retrieval errors | [Download 0.16.2A7](https://raw.githubusercontent.com/luxoep/JerrivellPDF/b4294da086bae5bcf85db649ec71434b52f1773b/installers/Jerrivell%20PDF_0.16.2A7_x64-setup.exe) |
 | **0.16.2A6** · Allow slower PDM retrieval and show version, elapsed time and client prompts | [Download 0.16.2A6](https://raw.githubusercontent.com/luxoep/JerrivellPDF/98f3b728dd8ba12fbddfe4f7d4cd905caae3378c/installers/Jerrivell%20PDF_0.16.2A6_x64-setup.exe) |
 | **0.16.2A5** · Export annotated PDFs on the selected PDM target drawing | [Download 0.16.2A5](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9163115d1a17c1f351b7c76a3cb76a57088dcd52/installers/Jerrivell%20PDF_0.16.2A5_x64-setup.exe) |
@@ -25,6 +26,7 @@ Use `Get-FileHash -Algorithm SHA256` in PowerShell to verify the downloaded file
 
 | 版本 | Windows x64 安装包 |
 | --- | --- |
+| **0.16.2A8** · 校准 Ra、角度、形位公差、文字和螺纹孔规格，恢复 PDF 与图纸工作区 | [下载 0.16.2A8](https://raw.githubusercontent.com/luxoep/JerrivellPDF/6d07efa6753bc658630361f35fe41887d19df342/installers/Jerrivell%20PDF_0.16.2A8_x64-setup.exe) |
 | **0.16.2A7** · 兼容 PDM 返回的可写副本，校验文件完整性并按版本提示取档失败原因 | [下载 0.16.2A7](https://raw.githubusercontent.com/luxoep/JerrivellPDF/b4294da086bae5bcf85db649ec71434b52f1773b/installers/Jerrivell%20PDF_0.16.2A7_x64-setup.exe) |
 | **0.16.2A6** · 修复 PDM 慢速取档中断，显示版本、等待时间和客户端窗口提示 | [下载 0.16.2A6](https://raw.githubusercontent.com/luxoep/JerrivellPDF/98f3b728dd8ba12fbddfe4f7d4cd905caae3378c/installers/Jerrivell%20PDF_0.16.2A6_x64-setup.exe) |
 | **0.16.2A5** · 以所选 PDM 目标图纸为底图导出标注 PDF | [下载 0.16.2A5](https://raw.githubusercontent.com/luxoep/JerrivellPDF/9163115d1a17c1f351b7c76a3cb76a57088dcd52/installers/Jerrivell%20PDF_0.16.2A5_x64-setup.exe) |

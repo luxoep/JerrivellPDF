@@ -7,15 +7,22 @@ For the SOLIDWORKS A-series Windows x64 builds. PDF work and drawing validation 
 
 ## Install or upgrade
 
-1. Download the `0.16.2A7` Windows x64 installer and compare its SHA-256 with `SHA256SUMS.txt` on the branch download page. [A-series installers](../installers/)
+1. Download the `0.16.2A8` Windows x64 installer and compare its SHA-256 with `SHA256SUMS.txt` on the branch download page. [A-series installers](../installers/)
 2. Install the x64 Microsoft Edge WebView2 Evergreen Runtime separately if needed. For an offline PC, get Microsoft's standalone installer before transferring it to that PC. [WebView2 download](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
 3. Run the Jerrivell PDF installer and open **Jerrivell PDF** from the Start menu. Use the full installer on a new PC so it receives the matching PDFium runtime and license files.
 
-Before upgrading, save open projects and exit the app. After installation, confirm `0.16.2A7` in Jerrivell PDF **Settings**. Use **Settings → Set as default PDF app** to choose the `.pdf` association in Windows. If File Explorer entries are missing, use **Settings → Repair Open with registration**. To remove the app, use **Windows Settings → Apps**.
+Before upgrading, save open projects and exit the app. After installation, confirm `0.16.2A8` in Jerrivell PDF **Settings**. Use **Settings → Set as default PDF app** to choose the `.pdf` association in Windows. If File Explorer entries are missing, use **Settings → Repair Open with registration**. To remove the app, use **Windows Settings → Apps**.
 
-For PDM history comparisons, upgrade each workstation with the full A7 installer and sign in to its PDM vault view. Open **Drawing Review → PDM version history** and check that the window shows **0.16.2A7**. [Copy checks](SOLIDWORKS.md#pdm-copy-checks) · [If retrieval takes time](SOLIDWORKS.md#when-pdm-history-loads-but-retrieval-stalls)
+For PDM history comparisons, upgrade each workstation with the full A8 installer and sign in to its PDM vault view. Open **Drawing Review → PDM version history** and check that the window shows **0.16.2A8**. [Copy checks](SOLIDWORKS.md#pdm-copy-checks) · [If retrieval takes time](SOLIDWORKS.md#when-pdm-history-loads-but-retrieval-stalls)
 
 To recheck an earlier failure, select the same drawing, refresh history and choose the same baseline and target. Select **Compare versions**, then export to a new PDF and check the version numbers in the legend. If retrieval fails, record the version, message and any byte counts or error code. Leave the vault cache and its read-only flags unchanged.
+
+## Recent files and restore
+
+1. Before upgrading or closing, use **Save project** to keep editable work in a `.jvp` file. Recent history stores file paths, timestamps and view settings on this PC. It excludes file contents, passwords and unsaved edits. A8 starts recording visits after the upgrade.
+2. From the home page or **Recent**, choose a PDF or project to open it. **Restore last workspace** reopens saved tabs with the active tab, page, zoom and split view. Open files are reused. Moved or unavailable files may need to be selected again. Protected PDFs still require their passwords.
+3. In **Drawing Review → Recent**, select a completed comparison to rerun it with its saved filters and export scope. PDM refreshes the version list first. If the drawing identity, check-ins or local draft are unavailable, select the versions manually.
+4. Each window has its own searchable history. Remove an entry or choose **Clear history** to forget the list and its restore selections. This leaves the files on disk.
 
 ## Open, read and search
 
