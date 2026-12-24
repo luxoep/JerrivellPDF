@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RecentFiles } from '../components/RecentFiles';
+import { cadId, cadKey, persistHistory, readCadHistory } from '../workspaceHistory';
+import type { CadVisit } from '../workspaceHistory';
+import { CadValue } from './CadValue';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { open, save } from '@tauri-apps/plugin-dialog';
@@ -113,6 +117,20 @@ export default function SolidWorksCompareApp() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [page, setPage] = useState(0);
+  const [visits, setVisits] = useState(readCadHistory);
+  const [pdmFilter, setPdmFilter] = useState('changes');
+  const ignoredVisit = useRef('');
+  useEffect(() => { persistHistory(cadKey, visits); }, [visits]);
+  useEffect(() => {
+    const time = Date.now();
+    const entry: CadVisit | null = mode === 'conversion' && report
+      ? { mode, ...files, category, filter: statusFilter, scope, time }
+      : mode === 'history' && pdmHistory && pdmPath && canComparePdm(pdmHistory, pdmSelection) && pdmReport
+        ? { mode, path: pdmPath, drawingToken: pdmHistory.drawingToken, ...pdmSelection,
+            scope: pdmScope, filter: pdmFilter, time } : null;
+    if (!entry || ignoredVisit.current === cadId(entry)) return;
+    setVisits(old => [entry, ...old.filter(v => cadId(v) !== cadId(entry))].slice(0,24));
+  }, [mode, files, report, category, statusFilter, scope, pdmHistory, pdmPath, pdmSelection, pdmScope, pdmReport, pdmFilter]);
   const mounted = useRef(false);
   const active = useRef<Operation | null>(null);
   const activeDialog = useRef(false);
@@ -375,7 +393,7 @@ export default function SolidWorksCompareApp() {
       : { severity: 'error', error });
   };
 
-  async function loadPdmHistory(path: string) {
+  async function loadPdmHistory(path: string, saved?: Extract<CadVisit, { mode: 'history' }>) {
     if (!ready || active.current || activeDialog.current || closing.current) return;
     if (!/\.slddrw$/i.test(path)) {
       setNotice({ severity: 'error', text: ['请选择 .SLDDRW 工程图。', 'Choose a .SLDDRW drawing.'] });
@@ -390,7 +408,21 @@ export default function SolidWorksCompareApp() {
       const result = await cadCall<PdmHistory>('pdm_history', { path, jobId: job.jobId, language });
       if (mounted.current && active.current === job) {
         setPdmHistory(result);
-        setPdmSelection(defaultPdmSelection(result));
+        if (!saved) {
+          setPdmSelection(defaultPdmSelection(result));
+          setPdmFilter('changes');
+        } else if (saved.drawingToken !== result.drawingToken || !canComparePdm(result, saved)) {
+          setPdmSelection(emptyPdmSelection);
+          setNotice({ severity: 'warning', text: ['原图纸或所选版本已不可用，请重新选择，未自动替换版本。',
+            'The saved drawing or versions are unavailable. Select versions again. No substitute was used.'] });
+        } else {
+          const selection = { baselineVersion: saved.baselineVersion, targetVersion: saved.targetVersion };
+          setPdmSelection(selection);
+          setPdmScope(saved.scope);
+          setPdmFilter(saved.filter);
+          finish(job);
+          await comparePdm(path, result, selection);
+        }
       }
     } catch (error) {
       jobError(job, error);
@@ -412,14 +444,15 @@ export default function SolidWorksCompareApp() {
     setNotice(null);
   };
 
-  const comparePdm = async () => {
-    if (!ready || active.current || activeDialog.current || closing.current || !pdmPath || !pdmHistory || !canComparePdm(pdmHistory, pdmSelection)) return;
+  const comparePdm = async (path = pdmPath, history = pdmHistory, selection = pdmSelection) => {
+    if (!ready || active.current || activeDialog.current || closing.current || !path || !history || !canComparePdm(history, selection)) return;
+    ignoredVisit.current = '';
     const job = start('pdm_compare');
     const comparisonId = job.jobId;
     resetPdmResult();
     try {
       const result = await cadCall<PdmComparison>('pdm_compare', {
-        path: pdmPath, drawingToken: pdmHistory.drawingToken, ...pdmSelection, jobId: comparisonId, language,
+        path, drawingToken: history.drawingToken, ...selection, jobId: comparisonId, language,
       });
       if (mounted.current && active.current === job) setPdmReport({ ...result, comparisonId });
     } catch (error) {
@@ -429,12 +462,18 @@ export default function SolidWorksCompareApp() {
     }
   };
 
-  const validate = async () => {
+  const validate = async (saved?: Extract<CadVisit, { mode: 'conversion' }>) => {
     if (!ready || active.current || activeDialog.current || closing.current) return;
     const { source, target } = filesRef.current;
     if (!source || !target) return;
     const job = start('validate');
     resetResult();
+    ignoredVisit.current = '';
+    if (saved) {
+      setScope(saved.scope);
+      if (categories.includes(saved.category as Category)) setCategory(saved.category as Category);
+      if (['all', 'actionItems', ...statuses].includes(saved.filter)) setStatusFilter(saved.filter as StatusFilter);
+    }
     try {
       const result = await cadCall<Report>('validate', { source, target, jobId: job.jobId, language });
       if (mounted.current && active.current === job) setReport(result);
@@ -444,6 +483,24 @@ export default function SolidWorksCompareApp() {
       finish(job);
     }
   };
+
+  const revisit = (saved: CadVisit) => {
+    if (!ready || disabled || active.current || closing.current) return;
+    selectMode(saved.mode);
+    if (saved.mode === 'history') void loadPdmHistory(saved.path, saved);
+    else {
+      filesRef.current = { source: saved.source, target: saved.target };
+      setFiles(filesRef.current);
+      void validate(saved);
+    }
+  };
+  const visitItems = visits.map(v => ({
+    key: cadId(v), time: v.time, open: () => revisit(v),
+    name: v.mode === 'history' ? fileName(v.path) : fileName(v.source) + ' → ' + fileName(v.target),
+    detail: v.mode === 'history' ? v.path : v.source + ' → ' + v.target,
+    tag: v.mode === 'history' ? 'V' + v.baselineVersion + ' → ' +
+      (v.targetVersion === 'localDraft' ? tr('草稿', 'Draft') : 'V' + v.targetVersion) : 'in → mm',
+  }));
 
   const cancel = async () => {
     const job = active.current;
@@ -594,6 +651,13 @@ export default function SolidWorksCompareApp() {
           </button>
         </div>
         <div className="cad-header-actions">
+          <RecentFiles cad items={visitItems} english={language === 'en-US'} disabled={!ready || disabled}
+            subtitle={tr('重开最近一次对比并重新读取图纸，PDM 版本以库中可用记录为准。',
+              'Reopen and compare the drawings again. PDM selections are verified against the vault.')}
+            restore={visitItems[0]?.open}
+            clear={() => { ignoredVisit.current = visitItems[0]?.key ?? ''; setVisits([]); }}
+            remove={key => { if (key === visitItems[0]?.key) ignoredVisit.current = key;
+              setVisits(old => old.filter(v => cadId(v) !== key)); }} />
           <span className="cad-version" title={tr('Jerrivell PDF 版本', 'Jerrivell PDF version')}>{packageInfo.releaseLabel}</span>
           <button className="cad-language" type="button" aria-label={tr('切换到英语', 'Switch to Chinese')} onClick={() => setLanguage(language === 'zh-CN' ? 'en-US' : 'zh-CN')}>{language === 'zh-CN' ? 'English' : '简体中文'}</button>
           <button className="cad-icon-button" type="button" aria-label={tr('关闭工作区', 'Close workspace')} onClick={() => void close()}><X size={18} /></button>
@@ -672,7 +736,7 @@ export default function SolidWorksCompareApp() {
         </details>}
 
         {mode === 'history' ? <PdmVersionResults key={pdmReport ? `${pdmReport.baselineHash}:${pdmReport.targetHash}` : 'empty'}
-          tr={tr} language={language} path={pdmPath} report={pdmReport} /> : <section className="cad-panel cad-results" aria-labelledby="cad-results-heading">
+          tr={tr} language={language} path={pdmPath} report={pdmReport} filter={pdmFilter} onFilter={setPdmFilter} /> : <section className="cad-panel cad-results" aria-labelledby="cad-results-heading">
           <div className="cad-panel-bar">
             <div className="cad-result-summary">
               <h2 id="cad-results-heading">{tr('验证结果', 'Validation results')}</h2>
@@ -726,10 +790,11 @@ export default function SolidWorksCompareApp() {
                         <small>{row.location || categoryLabel(row.category)}</small>
                       </button>
                     </td>
-                    <td>{valueText(row.sourceLabel)}</td>
+                    <td><CadValue value={row.sourceLabel} kind={row.category} side="inch" english={language === 'en-US'} /></td>
                     <td>{valueText(row.exact)}</td>
-                    <td>{valueText(row.expectedLabel || row.expected)}</td>
-                    <td>{valueText(row.targetLabel)}</td>
+                    <td><CadValue value={row.expectedLabel || row.expected} kind={row.category} template={row.sourceLabel} english={language === 'en-US'} /></td>
+                    <td><CadValue value={row.targetLabel} kind={row.category} side="metric" english={language === 'en-US'}
+                      peer={row.category === 'geometricTolerance' ? row.sourceLabel : undefined} /></td>
                   </tr>)}
                 </tbody>
               </table>
@@ -759,10 +824,10 @@ export default function SolidWorksCompareApp() {
                   </dl>
                   {selected.reason && <div className="cad-evidence-reason">{valueText(selected.reason)}</div>}
                   <dl className="cad-evidence-values">
-                    <dt>{tr('英制原标', 'Inch original')}</dt><dd>{valueText(selected.sourceLabel)}</dd>
+                    <dt>{tr('英制原标', 'Inch original')}</dt><dd><CadValue value={selected.sourceLabel} kind={selected.category} side="inch" english={language === 'en-US'} /></dd>
                     <dt>{tr('精确换算', 'Exact conversion')}</dt><dd>{valueText(selected.exact)}</dd>
-                    <dt>{tr('公制应为', 'Expected metric')}</dt><dd>{valueText(selected.expectedLabel || selected.expected)}</dd>
-                    <dt>{tr('公制实标', 'Metric shown')}</dt><dd>{valueText(selected.targetLabel)}</dd>
+                    <dt>{tr('公制应为', 'Expected metric')}</dt><dd><CadValue value={selected.expectedLabel || selected.expected} kind={selected.category} template={selected.sourceLabel} english={language === 'en-US'} /></dd>
+                    <dt>{tr('公制实标', 'Metric shown')}</dt><dd><CadValue value={selected.targetLabel} kind={selected.category} side="metric" peer={selected.sourceLabel} english={language === 'en-US'} /></dd>
                   </dl>
                 </> : <p className="cad-evidence-empty">{tr('选择一条标注查看详情。', 'Select an annotation for details.')}</p>}
               </div>

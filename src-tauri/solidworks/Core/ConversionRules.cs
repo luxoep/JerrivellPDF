@@ -18,6 +18,18 @@ public static class ConversionRules
     {
         if (source.ReviewReason is not null || target.ReviewReason is not null)
         {
+            // Compare a visible overridden angle, but never certify an override
+            // as a verified model value even when the printed numbers agree.
+            if (source.Kind == MarkKind.Angle && target.Kind == MarkKind.Angle &&
+                source.ReviewReason is null or "尺寸值被覆盖或隐藏。" &&
+                target.ReviewReason is null or "尺寸值被覆盖或隐藏。" &&
+                source.Layout == target.Layout && source.Values.Count is > 0 &&
+                source.Values.Count == target.Values.Count && Fields(source).Count == 1 && Fields(target).Count == 1)
+            {
+                var angle = CheckAngle(Fields(source)[0], Fields(target)[0]);
+                return Row(angle.Status == CheckStatus.Difference ? CheckStatus.Difference : CheckStatus.Review,
+                    angle.Reason + " 尺寸值被覆盖或隐藏。", angle.Expected, angle.Exact);
+            }
             if (source.ReviewReason == target.ReviewReason)
                 return Row(CheckStatus.Review, source.ReviewReason!);
             var reasons = new List<string>();
@@ -33,6 +45,7 @@ public static class ConversionRules
             MarkKind.GeometricTolerance => "公差框的形位符号、修饰符、基准或分框结构不同。",
             MarkKind.Thread => "螺纹规格、孔数量或说明文字不同。",
             MarkKind.Roughness => "粗糙度的参数、符号或数值栏位不同。",
+            MarkKind.MixedText when source.FeatureType == "NOTE" => "说明文字、编号或尺寸分组不同。",
             _ => "标注文字、符号或尺寸分组不同。"
         };
 
@@ -49,7 +62,26 @@ public static class ConversionRules
 
         if (original.Count == 0)
         {
+            if (source is { FeatureType: "NOTE", Kind: MarkKind.MixedText } && target.FeatureType == "NOTE")
+            {
+                if (source.Signature.ToUpperInvariant() is "INCH" or "INCHES" or "英寸" &&
+                    target.Signature.ToUpperInvariant() is "MILLIMETERS" or "MILLIMETRES" or "MM" or "毫米")
+                    return Row(CheckStatus.Passed, "图纸单位说明已转换。");
+                // A detached number may be a dimension, a finish or an identifier.
+                // Offer a candidate without certifying the meaning of the number.
+                if (structureChanged && DisplayNumber.TryRead(source.Signature, out var inch) &&
+                    DisplayNumber.TryRead(target.Signature, out var mm) && (inch.Places > 0 || mm.Places > 0))
+                {
+                    bool ra = inch.Places == 0 && RoughnessTable.ContainsKey(inch.Value);
+                    var kind = ra ? MeasurementKind.Roughness : MeasurementKind.Length;
+                    var hint = CheckField(new(kind, MarkLayout.Single, [inch]), new(kind, MarkLayout.Single, [mm]));
+                    return Row(CheckStatus.Review, ra ? "纯数字说明可能为 Ra，请核对参数和单位。" :
+                        "纯数字说明可能为尺寸，请核对含义和单位。", hint.Expected, hint.Exact);
+                }
+            }
             if (structureChanged) return Row(CheckStatus.Difference, structureReason);
+            if (source is { FeatureType: "NOTE", Kind: MarkKind.MixedText } && source.Signature.Length > 0)
+                return Row(CheckStatus.Passed, "说明文字一致。");
             return source.Kind == MarkKind.Thread && source.Measurements is not null && target.Measurements is not null
                 ? Row(CheckStatus.Passed, "螺纹规格及说明文字一致。")
                 : Row(CheckStatus.Review, "未读到可核验的数值。");
@@ -68,8 +100,12 @@ public static class ConversionRules
             ? Join(checks.Select(check => check.Reason).Distinct()) : string.Join(" ", issues);
         return Row(status, reason, expected, exact);
 
-        ValidationRow Row(CheckStatus status, string reason, string expected = "", string exact = "") =>
-            new(status, source, target, expected, exact, reason, matchBasis);
+        ValidationRow Row(CheckStatus status, string reason, string expected = "", string exact = "")
+        {
+            if (source.Kind == MarkKind.Thread && DrawingText.ThreadSpec(source.DisplayText) is { Length: > 0 } spec)
+                expected = Join(["螺纹规格 " + spec, expected]);
+            return new(status, source, target, expected, exact, reason, matchBasis);
+        }
     }
 
     private static IReadOnlyList<Measurement> Fields(DrawingMark mark) =>

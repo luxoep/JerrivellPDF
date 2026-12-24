@@ -16,32 +16,64 @@ public static partial class DrawingText
     private const string RangeOrValue = @"(?<first>" + Number + @")(?:" + RangeEnd + @")?";
     private const string MassOrAreaUnit = @"(?:SQ\.?\s*(?:IN(?:CH(?:ES)?)?|MM)\.?|(?:IN|MM)\s*(?:²|\^?2)|LBS?\.?|KGS?\.?)";
     private const string PrintedUnit = MassOrAreaUnit + @"|(?:IN(?:CH(?:ES)?)?|MM)|[""″]|°|DEG(?:REES?)?";
-    private const string MicroUnit = @"(?:[µμu]\s*(?:in|m)|microinch(?:es)?|micro(?:meter|metre)s?)";
+    private const string MicroUnit = @"(?:[µμu]\s*(?:in|m|[""″])|microinch(?:es)?|micro(?:meter|metre)s?)";
 
-    public static bool IsThread(string text) => ThreadMarker().IsMatch(text);
+    public static bool IsThread(string text) => ThreadMarker().IsMatch(text) || ThreadDesignation().IsMatch(text);
+    public static string ThreadSpec(string text) => string.Join(" / ",
+        ThreadDesignation().Matches(text).Select(match => Whitespace().Replace(match.Value.Trim(), " ")));
+
+    // Ignore wrapping, but retain word boundaries, punctuation, case and identifiers.
+    public static ParsedDrawingText PlainNote(string text) =>
+        new(MarkKind.MixedText, Whitespace().Replace(text.Trim(), " "), []);
 
     public static bool IsHole(string text) => HoleMarker().IsMatch(text);
 
+    public static string NormalizeAngles(string text) => DegreeTag().Replace(text, "°");
+    public static bool IsDisplayedAngle(string text) => AngleOnly().IsMatch(NormalizeAngles(text));
+
     public static ParsedDrawingText? ReadNote(string text)
     {
+        text = NormalizeAngles(text);
+        if (ReadGdt(text) is { } gdt) return gdt;
+        if (MinuteSecond().IsMatch(text))
+            return new(MarkKind.Angle, Compact(text), [], "角度采用弧度或度分秒格式，需要核对。");
+        if (GdtFrame().IsMatch(text))
+            return new(MarkKind.GeometricTolerance, Compact(text), [], "公差框数值或分框结构待确认。");
         bool thread = IsThread(text);
+        // Standard notes such as "THREADED FEATURES PER ASME B1.1-2019"
+        // describe a specification, but the standard number is not a drill size.
+        if (thread && !ThreadDesignation().IsMatch(text) && !HoleField().IsMatch(text) &&
+            !BareRange().IsMatch(text) && !SuffixedUnit().IsMatch(text) && !ThreadSeries().IsMatch(text))
+            return PlainNote(text);
         if (thread || IsHole(text)) return ReadHole(text, thread);
 
         var fields = new TextFields(text);
-        if (UnsupportedRoughness().IsMatch(text) && Scalar().IsMatch(text))
+        if (UnsupportedRoughness().IsMatch(text) && Regex.IsMatch(text, @"\d"))
             return fields.Result(MarkKind.Roughness, "粗糙度对照表适用于 Ra，请核对其他参数。");
+        if (RoughnessNoteMarker().IsMatch(text) && TryReadRoughness(text, out var singleRa))
+            return new(MarkKind.Roughness, "RA#", [singleRa]);
         foreach (Match match in RoughnessNote().Matches(text))
         {
             if (TryReadRoughness(match.Groups["value"].Value, out var value))
                 fields.Add(match.Groups["value"].Index, match.Groups["value"].Length, value);
         }
+        foreach (Match match in TrailingRa().Matches(text))
+            if (TryReadRoughness(match.Value, out var trailing))
+                fields.Add(match.Index, match.Length, trailing);
         foreach (Match match in ExplicitRoughness().Matches(text))
         {
             if (TryReadRoughness(match.Value, out var value))
                 fields.Add(match.Index, match.Length, value);
         }
         AddPlating(fields);
+        foreach (Match match in NamedLength().Matches(text))
+            fields.AddScalar(match.Groups["length"], MeasurementKind.Length, "弦长");
+        foreach (Match match in Thickness().Matches(text))
+            fields.AddNumbers(match, MeasurementKind.Length, "厚度");
         AddExplicitUnits(fields);
+        foreach (Match match in HoleField().Matches(text))
+            if (DiameterMarker().IsMatch(match.Groups["role"].Value))
+                fields.AddNumbers(match, MeasurementKind.Length, "直径");
         if (fields.Count == 0)
         {
             if (RoughnessNoteMarker().IsMatch(text) && Scalar().IsMatch(text))
@@ -71,22 +103,29 @@ public static partial class DrawingText
 
     public static ParsedDrawingText ReadHole(string text, bool thread)
     {
+        text = NormalizeAngles(text).Replace('×', 'X').Replace('–', '-').Replace('−', '-');
+        // Protect fractional and decimal thread designations before looking for
+        // drill sizes. A TPI or a metric pitch must never be treated as a length.
+        string withoutSpecs = MaskDesignations(text);
         var fields = new TextFields(text);
         var designations = ThreadDesignation().Matches(text);
-        foreach (Match match in HoleField().Matches(text))
+        foreach (Match match in HoleField().Matches(withoutSpecs))
         {
             string role = Compact(match.Groups["role"].Value);
-            bool depth = role.Contains("DEPTH") || role.EndsWith('深') || role.EndsWith("深度");
-            bool threadDepth = depth && (role.StartsWith("THREAD") || role.StartsWith("螺纹") ||
-                designations.Any(designation => designation.Index < match.Index));
+            bool depth = role.Contains("DEPTH") || role.EndsWith('深') || role.EndsWith("深度") || role is "↧" or "DEEP";
+            bool threadDepth = depth && !role.StartsWith("DRILL") && role != "孔深" &&
+                (role.StartsWith("THREAD") || role.StartsWith("螺纹") ||
+                designations.Any(designation => designation.Index < match.Groups["role"].Index &&
+                    !text[designation.Index..match.Groups["role"].Index].Contains('\n')));
             string label = threadDepth ? "螺纹深度" : depth ? "孔深" :
                 match.Groups["sink"].Success ? "沉头直径" :
                 match.Groups["bore"].Success ? "沉孔直径" : "孔径";
-            fields.AddNumbers(match, HoleKind(thread, match), label);
+            var unit = match.Groups["unit"];
+            fields.AddNumbers(match, HoleKind(thread, match), label,
+                unit.Success ? ReadUnit(unit.Value).Item2 : MeasurementUnit.Inferred, trailingUnit: unit);
         }
 
-        AddExplicitUnits(fields);
-        string withoutSpecs = MaskDesignations(text);
+        AddExplicitUnits(fields, withoutSpecs);
         foreach (Match match in BareRange().Matches(withoutSpecs))
         {
             // The bare range fallback keeps thread designations and quantity literals in the signature.
@@ -94,7 +133,8 @@ public static partial class DrawingText
         }
 
         string? reason = fields.HasUnassignedDecimal() ? "孔说明含有无法确定用途的数值。" :
-            fields.Count == 0 && !thread ? "孔说明未读到可核验的尺寸。" : null;
+            fields.Count == 0 && !thread ? "孔说明未读到可核验的尺寸。" :
+            thread && designations.Count == 0 && fields.Count == 0 ? "螺纹规格未能完整识别。" : null;
         return fields.Result(thread ? MarkKind.Thread : MarkKind.Dimension, reason);
     }
 
@@ -130,6 +170,11 @@ public static partial class DrawingText
 
     public static ParsedDrawingText? ReadGdt(string text)
     {
+        text = text.Replace("⌖", "<GTOL-POSI>").Replace("⏥", "<GTOL-FLAT>")
+            .Replace("∥", "<GTOL-PARA>").Replace("⟂", "<GTOL-PERP>").Replace("⊥", "<GTOL-PERP>")
+            .Replace("⌓", "<GTOL-SPROF>").Replace("⌀", "<MOD-DIAM>").Replace("Ø", "<MOD-DIAM>")
+            .Replace("Ⓜ", "<CL-M>").Replace("Ⓛ", "<CL-L>").Replace("<MOD-MMC>", "<CL-M>")
+            .Replace("<MOD-LMC>", "<CL-L>").Replace('|', ' ');
         var frameStarts = GdtFrame().Matches(text);
         if (frameStarts.Count == 0) return null;
         var fields = new TextFields(text);
@@ -154,7 +199,7 @@ public static partial class DrawingText
         {
             string unit = Compact(match.Groups["unit"].Value).Replace('µ', 'U').Replace('Μ', 'U');
             var type = unit.Length == 0 ? MeasurementUnit.Inferred :
-                unit is "UIN" or "MICROINCH" or "MICROINCHES" ? MeasurementUnit.Microinch : MeasurementUnit.Micrometer;
+                unit is "UIN" or "U″" or "U\"" or "MICROINCH" or "MICROINCHES" ? MeasurementUnit.Microinch : MeasurementUnit.Micrometer;
             measurement = new Measurement(MeasurementKind.Roughness, MarkLayout.Single, [number], Unit: type);
             return true;
         }
@@ -164,6 +209,7 @@ public static partial class DrawingText
 
     public static string Compact(string text) =>
         Whitespace().Replace(text, "").ToUpperInvariant().Replace('×', 'X').Replace('−', '-')
+            .Replace("<MOD-DIAM>", "⌀").Replace('Ø', '⌀')
             .Replace('–', '-').Replace('—', '-').Replace("：", "").Replace(":", "").Replace("=", "");
 
     private static MeasurementKind HoleKind(bool thread, Match match) =>
@@ -178,14 +224,21 @@ public static partial class DrawingText
         }
     }
 
-    private static void AddExplicitUnits(TextFields fields)
+    private static void AddExplicitUnits(TextFields fields, string? masked = null)
     {
-        foreach (Match match in SuffixedUnit().Matches(fields.Text))
+        foreach (Match match in SymmetricAngle().Matches(masked ?? fields.Text))
+        {
+            if (DisplayNumber.TryRead(match.Groups["angle"].Value, out var angle) &&
+                DisplayNumber.TryRead(match.Groups["tol"].Value, out var tolerance))
+                fields.Add(match.Index, match.Length, new Measurement(MeasurementKind.Angle,
+                    MarkLayout.Symmetric, [angle, tolerance]));
+        }
+        foreach (Match match in SuffixedUnit().Matches(masked ?? fields.Text))
         {
             var (kind, unit) = ReadUnit(match.Groups["unit"].Value);
             fields.AddNumbers(match, kind, "", unit, includeUnit: true);
         }
-        foreach (Match match in PrefixedUnit().Matches(fields.Text))
+        foreach (Match match in PrefixedUnit().Matches(masked ?? fields.Text))
         {
             var (kind, unit) = ReadUnit(match.Groups["unit"].Value);
             fields.AddNumbers(match, kind, "", unit, includeUnit: true);
@@ -223,7 +276,7 @@ public static partial class DrawingText
         }
 
         public void AddNumbers(Match match, MeasurementKind kind, string label,
-            MeasurementUnit unit = MeasurementUnit.Inferred, bool includeUnit = false)
+            MeasurementUnit unit = MeasurementUnit.Inferred, bool includeUnit = false, Group? trailingUnit = null)
         {
             var first = match.Groups["first"];
             if (!first.Success || !DisplayNumber.TryRead(first.Value, out var number)) return;
@@ -240,6 +293,7 @@ public static partial class DrawingText
             int start = includeUnit ? match.Index : first.Index;
             int finish = includeUnit ? match.Index + match.Length :
                 last.Success ? last.Index + last.Length : first.Index + first.Length;
+            if (trailingUnit is { Success: true }) finish = trailingUnit.Index + trailingUnit.Length;
             Add(start, finish - start, new Measurement(kind, layout, values, label, unit));
         }
 
@@ -271,12 +325,20 @@ public static partial class DrawingText
 
     [GeneratedRegex(@"\b(?:UNC|UNF|UNEF|UNS|UNJ[CF]?|NPTF?|BSPP|BSPT|THREAD(?:ED)?)\b|螺纹|\bM\d+(?:\.\d+)?(?=\s*(?:[X×]\s*\d|-\s*\d+[GH]))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ThreadMarker();
-    [GeneratedRegex(@"(?:#\s*\d+|\d+\s*/\s*\d+|\d+(?:\.\d+)?)\s*[-–]\s*\d+\s*(?:UNC|UNF|UNEF|UNS|UNJ[CF]?|NPTF?|BSPP|BSPT)(?:\s*-\s*\d[AB])?|\bM\d+(?:\.\d+)?\s*(?:[X×]\s*\d+(?:\.\d+)?(?:\s*-\s*\d+[GH])?|-\s*\d+[GH])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:UNC|UNF|UNEF|UNS|UNJ[CF]?|NPTF?|BSPP|BSPT)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ThreadSeries();
+    [GeneratedRegex(@"(?<![\w.])(?:#\s*\d+|(?:\d+\s*[- ]\s*)?\d+\s*/\s*\d+|(?:\d+)?\.\d+|\d+)\s*[-–]\s*\d+\s*(?:UNC|UNF|UNEF|UNS|UNJ[CF]?|NPTF?|BSPP|BSPT|UN)(?:\s*-\s*\d[AB])?(?![A-Za-z0-9])|\bM\d+(?:\.\d+)?\s*(?:[X×]\s*\d+(?:\.\d+)?(?:\s*-\s*\d+[GH])?|-\s*\d+[GH])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ThreadDesignation();
     [GeneratedRegex(@"<HOLE-(?:DIAM|DEPTH|SINK|BORE)>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HoleMarker();
-    [GeneratedRegex(@"(?:(?<sink><HOLE-SINK>)|(?<bore><HOLE-BORE>))?\s*(?<role><HOLE-(?:DIAM|DEPTH)>|<MOD-DIAM>|[Ø⌀]|(?:THREAD|DRILL|HOLE)\s+(?:DEPTH|DIAM(?:ETER)?)\b|螺纹深度|孔深|孔径)\s*[:=]?\s*" + RangeOrValue + End, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:(?<sink><HOLE-SINK>)|(?<bore><HOLE-BORE>))?\s*(?<role><HOLE-(?:DIAM|DEPTH)>|<MOD-DIAM>|[Ø⌀↧]|DEEP\b|(?:THREAD|DRILL|HOLE)\s+(?:DEPTH|DIAM(?:ETER)?)\b|螺纹深度|孔深|孔径)\s*[:=]?\s*" + RangeOrValue + End + @"(?:\s*(?<unit>IN(?:CH(?:ES)?)?\b|MM\b|[""″]))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HoleField();
+    [GeneratedRegex(@"(?:CHORD\s+LENGTH|弦长)\s*[:=]?\s*\(\s*(?<length>" + Number + @")\s*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NamedLength();
+    [GeneratedRegex(Start + RangeOrValue + @"\s*(?:THICK(?:NESS)?\b|厚)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Thickness();
+    [GeneratedRegex(@"°\s*\d+(?:\.\d+)?\s*['′""″]", RegexOptions.CultureInvariant)]
+    private static partial Regex MinuteSecond();
     [GeneratedRegex(@"<MOD-DIAM>|[Ø⌀]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DiameterMarker();
     [GeneratedRegex(Start + @"(?<first>" + Number + @")" + RangeEnd + @"(?![A-Za-z\d.,/])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -291,15 +353,23 @@ public static partial class DrawingText
     private static partial Regex PrefixedUnit();
     [GeneratedRegex(@"(?<![A-Za-z\d])" + MassOrAreaUnit + @"(?![A-Za-z\d])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex QuantityUnit();
-    [GeneratedRegex(@"(?:\bRa\b|\bSURFACE\s+(?:ROUGHNESS|FINISH)\b(?:\s+Ra\b)?|粗糙度(?:\s*Ra\b)?)\s*[:=]?\s*(?<value>" + Number + @"(?:\s*" + MicroUnit + @")?)" + End, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:\bRa(?![A-Za-z])|\bSURFACE\s+(?:ROUGHNESS|FINISH)\b(?:\s+Ra(?![A-Za-z]))?|粗糙度(?:\s*Ra(?![A-Za-z]))?)\s*[:=]?\s*(?<value>" + Number + @"(?:\s*" + MicroUnit + @")?)" + End, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RoughnessNote();
-    [GeneratedRegex(@"\b(?:RA|RZ|SURFACE\s+(?:ROUGHNESS|FINISH))\b|粗糙度", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:RA|RZ|SURFACE\s+(?:ROUGHNESS|FINISH))(?![A-Za-z])|(?<=\d)Ra\b|粗糙度", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RoughnessNoteMarker();
-    [GeneratedRegex(@"\b(?:RZ(?:DIN)?|RQ|RT|RMAX|RPK|RVK)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:RZ(?:DIN)?|RQ|RT|RMAX|RPK|RVK)(?![A-Za-z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UnsupportedRoughness();
     [GeneratedRegex(Start + Number + @"\s*" + MicroUnit + @"(?![A-Za-z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ExplicitRoughness();
-    [GeneratedRegex(@"^\s*(?:Ra\s*[:=]?\s*)?(?<number>" + Number + @")\s*(?<unit>" + MicroUnit + @")?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(Start + Number + @"\s*(?:" + MicroUnit + @")?\s*Ra\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TrailingRa();
+    [GeneratedRegex(@"<MOD-DEG>|(?<=\d)\s*(?:DEG(?:REES?)?\.?|º)(?![A-Za-z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DegreeTag();
+    [GeneratedRegex(@"^\s*(?:\d+\s*[X×]\s*)?\(?\s*" + Number + @"\s*°(?:\s*(?:±|[+\-−])\s*" + Unsigned + @"\s*°?){0,2}\s*\)?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AngleOnly();
+    [GeneratedRegex(Start + @"(?<angle>" + Number + @")\s*(?:°\s*(?:±|\+/-)\s*(?<tol>" + Unsigned + @")\s*°?|(?:±|\+/-)\s*(?<tol>" + Unsigned + @")\s*°)" + End, RegexOptions.CultureInvariant)]
+    private static partial Regex SymmetricAngle();
+    [GeneratedRegex(@"^\s*(?:Ra\s*[:=]?\s*)?(?<number>" + Number + @")\s*(?<unit>" + MicroUnit + @")?\s*(?:Ra)?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RoughnessValue();
     [GeneratedRegex(@"<GTOL-[A-Z0-9_-]+>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex GdtFrame();

@@ -23,7 +23,7 @@ function label(node) {
   return Array.isArray(node) ? node.map(label).join('') : label(node.props?.children);
 }
 const changed = (before, after) => !before || before.length !== after.length || after.some((value, n) => !Object.is(value, before[n]));
-async function fixture({ prepare, generate, feature, search } = {}) {
+async function fixture({ prepare, generate, feature, search, localStorage } = {}) {
   const slots = [], effects = [], listeners = new Map(), nativeEvents = new Map(), pendingFiles = [], calls = [], timers = new Map(), dialogs = [], events = [], cachedImages = new Map();
   let cursor = 0, pending = [], needsRender = true, tree, nextId = 0, timerId = 0, resets = 0;
   let pickerPaths = ['C:\\input.pdf'], pickerDeferred, retainDeferred, savePath = 'C:\\draft.jvp', saveFailure, loadFailure, closeListener;
@@ -101,12 +101,12 @@ async function fixture({ prepare, generate, feature, search } = {}) {
     if (name.endsWith('.svg')) return 'own-project-icon.svg';
     const path = `${name.replace(/^\.\//, '')}.ts`;
     if (!modules.has(path)) {
-      const exports = {}; vm.runInNewContext(compile(`../src/${path}`), { exports, require, console }); modules.set(path, exports);
+      const exports = {}; vm.runInNewContext(compile(`../src/${path}`), { exports, require, console, localStorage }); modules.set(path, exports);
     }
     return modules.get(path);
   }
   const exports = {};
-  vm.runInNewContext(app, { exports, require, window, console, HTMLElement, HTMLInputElement, crypto: { randomUUID: () => `page-${++nextId}` }, Set, Map, Date });
+  vm.runInNewContext(app, { exports, require, localStorage, window, console, HTMLElement, HTMLInputElement, crypto: { randomUUID: () => `page-${++nextId}` }, Set, Map, Date });
   function render() { if (!needsRender) return tree; needsRender = false; cursor = 0; pending = []; tree = exports.TestWorkspace(); for (const effect of pending) effect(); return tree; }
   async function settle() { for (let n = 0; n < 14; n++) { render(); await tick(); if (!needsRender && n > 2) break; } render(); }
   const find = predicate => { render(); return walk(tree, predicate)[0]; };
@@ -421,6 +421,39 @@ console.log('Project App workflow: inline-draft guards; inactive-tab staged roll
   ui.cleanup();
 }
 console.log('PASS: App pages eraser opens without an overlay, cancels without mutations, retries a failed apply, preserves editable overlays and uses one undo/redo step');
+
+{
+  const saved = new Map();
+  const localStorage = { getItem: k => saved.get(k), setItem: (k, v) => saved.set(k, v) };
+  const first = await fixture({ localStorage });
+  await first.open(['C:\\input.pdf', 'C:\\second.pdf']);
+  first.component('ReaderSplitButtons').props.change('left-right'); await first.settle();
+  const readers = ui => walk(ui.render(), node => node.type === 'PdfViewer');
+  const peer = readers(first).find(node => node.props.pages[0].sourceName === 'input.pdf').props;
+  peer.onZoom({ fitPercent: 150 }); peer.onActiveChange(peer.pages[1].id); await first.settle();
+  first.cleanup();
+  const stored = saved.get('jerrivell.pdf.recent.v1');
+  assert.ok(stored && !/password|overlays|documentId|data:image|savedSignature/i.test(stored));
+  const second = await fixture({ localStorage });
+  const recent = () => second.component('RecentFiles').props;
+  assert.equal(recent().items.length, 2);
+  recent().restore(); await second.settle();
+  assert.equal(second.tabs().length, 2);
+  assert.equal(second.component('ReaderSplitButtons').props.direction, 'left-right');
+  assert.equal(second.tab('second.pdf').props['aria-selected'], true);
+  const restored = readers(second).find(node => node.props.pages[0].sourceName === 'input.pdf').props;
+  assert.equal(restored.zoom.fitPercent, 150);
+  assert.equal(restored.viewRestore.focusId, restored.pages[1].id);
+  recent().items.find(item => item.name === 'input.pdf').open(); await second.settle();
+  assert.equal(second.tab('input.pdf').props['aria-selected'], true);
+  assert.equal(second.counts('open_document'), 2, 'Reopening an existing tab must reuse the live tab');
+  recent().clear(); await second.settle();
+  assert.equal(recent().items.length, 0);
+  assert.equal(recent().restore, undefined);
+  assert.equal(second.tabs().length, 2);
+  second.cleanup();
+  console.log('PASS: restored recent tabs, page, zoom and split view from metadata only');
+}
 
 {
   const ui = await fixture();

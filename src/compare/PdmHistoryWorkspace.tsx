@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 import { useMemo, useRef, useState } from 'react';
+import { CadValue } from './CadValue';
 import type { ReactNode, RefObject } from 'react';
 import { ChevronLeft, ChevronRight, ClipboardCheck, FolderOpen, History, PanelRightClose, PanelRightOpen, RefreshCw, X } from 'lucide-react';
 
@@ -187,10 +188,10 @@ export function PdmVersionControls({ language, tr, path, history, selection, rea
   </section>;
 }
 
-type ResultsProps = { tr: Translate; language: Language; path: string; report: PdmComparison | null };
+type ResultsProps = { tr: Translate; language: Language; path: string; report: PdmComparison | null; filter: string; onFilter: (value: string) => void };
 
-export function PdmVersionResults({ tr, language, path, report }: ResultsProps) {
-  const [filter, setFilter] = useState<Filter>('changes');
+export function PdmVersionResults({ tr, language, path, report, filter: savedFilter, onFilter: setFilter }: ResultsProps) {
+  const filter = (['changes', 'all', ...statuses].includes(savedFilter) ? savedFilter : 'changes') as Filter;
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
@@ -289,7 +290,8 @@ export function PdmVersionResults({ tr, language, path, report }: ResultsProps) 
               <td><button type="button" className="cad-row-button" aria-current={evidenceOpen && shown?.id === row.id ? 'true' : undefined}>
                 <strong>{selectTitle(row)}</strong><small>{[kindLabel(row.kind), row.location].filter(Boolean).join(' · ')}</small>
               </button></td>
-              <td>{valueText(row.before)}</td><td>{valueText(row.after)}</td>
+                <td><CadValue value={row.before} kind={row.kind} english={language === 'en-US'}/></td>
+                <td><CadValue value={row.after} kind={row.kind} english={language === 'en-US'} peer={row.before}/></td>
             </tr>)}</tbody>
           </table>
           {!pageRows.length && <div className="cad-empty"><History size={20} aria-hidden="true" /><p>{emptyText}</p></div>}
@@ -306,8 +308,8 @@ export function PdmVersionResults({ tr, language, path, report }: ResultsProps) 
               <dl>
                 <dt>{tr('类型', 'Category')}</dt><dd>{kindLabel(shown.kind)}</dd>
                 <dt>{tr('图纸页 / 视图', 'Sheet / view')}</dt><dd>{valueText(shown.location)}</dd>
-                <dt>{baselineLabel}</dt><dd>{valueText(shown.before)}</dd>
-                <dt>{targetLabel}</dt><dd>{valueText(shown.after)}</dd>
+                <dt>{baselineLabel}</dt><dd><CadValue value={shown.before} kind={shown.kind} english={language === 'en-US'}/></dd>
+                <dt>{targetLabel}</dt><dd><CadValue value={shown.after} kind={shown.kind} english={language === 'en-US'} peer={shown.before}/></dd>
               </dl>
               {shown.reason && <p className="cad-evidence-reason">{language === 'en-US' ? shown.reasonEn ?? shown.reason : shown.reason}</p>}
             </> : <p className="cad-evidence-empty">{tr('选择一项查看差异详情。', 'Select an item to see its details.')}</p>}

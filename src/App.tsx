@@ -1,3 +1,6 @@
+import { RecentFiles } from './components/RecentFiles';
+import { captureSession, pdfKey, persistHistory, readPdfHistory, rememberPdf, resumePage } from './workspaceHistory';
+import type { PdfSession, Reading } from './workspaceHistory';
 import { PageTextLayer } from './components/PageTextLayer';
 import { PageSearchHighlight } from './components/PageSearchHighlight';
 import { searchBoundsForPage, searchHighlightsByPage, searchablePageReference } from './searchHighlights';
@@ -221,7 +224,8 @@ function AppWorkspace() {
     const peerTab = readerSplit && tabs.find(tab => tab.id !== activeTabId && readerSplit.tabs.includes(tab.id));
     const peerTabId = peerTab?.id ?? '';
     const peerView = peerTab?.snapshot.view ?? null;
-    const peerViewRestore = useMemo(() => ({ sequence: 0, view: peerView }), [peerTabId, peerView]);
+    const peerFocusId = !peerView ? peerTab?.snapshot.activeId : undefined;
+    const peerViewRestore = useMemo(() => ({ sequence: 0, view: peerView, focusId: peerFocusId }), [peerTabId, peerView, peerFocusId]);
     const peerQuery = peerTab?.snapshot.query, peerSearchedQuery = peerTab?.snapshot.searchedQuery, peerResults = peerTab?.snapshot.searchResults;
     const peerHighlights = useMemo(() => searchHighlightsByPage(peerQuery ?? '', peerSearchedQuery ?? '', peerResults ?? []), [peerQuery, peerSearchedQuery, peerResults]);
     const visiblePeerId = useRef('');
@@ -256,7 +260,34 @@ function AppWorkspace() {
     const acknowledgedExitTabs = useRef(new Set<string>());
     const pendingFiles = useRef<string[][]>([]);
     const [pendingFilesVersion, setPendingFilesVersion] = useState(0);
-    const tabModalOpen = fileDialogOpen || printOpen || pageToolsOpen || lineOpen || Boolean(exportRequest || importRequest || passwordRequest || closeRequest || pixelEdit || erasePage || featurePage) || settingsOpen || showShortcuts;
+    const [recentOpen, setRecentOpen] = useState(false);
+    const [pdfVisits, setPdfVisits] = useState(readPdfHistory);
+    const [previousSession, setPreviousSession] = useState(pdfVisits.session);
+    const restoring = useRef(false);
+    const forgottenTabs = useRef(new Set<string>());
+    useEffect(() => { persistHistory(pdfKey, pdfVisits); }, [pdfVisits]);
+    useEffect(() => {
+        if (busy || restoring.current || closingRef.current || !activeTabId) return;
+        const visible = tabs.filter(tab => !forgottenTabs.current.has(tab.id));
+        const session = captureSession(visible, activeTabId, currentSnapshot.current, readerSplit);
+        if (session) setPdfVisits(prev => rememberPdf(prev, session));
+    }, [tabs, activeTabId, activeId, zoom, projectPath, readerSplit, busy]);
+    const forgetPdf = (path?: string) => {
+        const keep = (file: Reading) => !!path && normalizePath(file.path) !== normalizePath(path);
+        const prune = (session?: PdfSession) => {
+            const files = session?.files.filter(keep);
+            if (!files?.length || !session) return;
+            return { files, active: files.some(f => f.path === session.active) ? session.active : files[0].path,
+                split: session.split?.tabs.every(p => files.some(f => f.path === p)) ? session.split : undefined };
+        };
+        for (const tab of tabsRef.current) {
+            const snap = tab.id === activeTabRef.current ? currentSnapshot.current : tab.snapshot;
+            if (!path || normalizePath(snap.projectPath || tab.path) === normalizePath(path)) forgottenTabs.current.add(tab.id);
+        }
+        setPreviousSession(prune);
+        setPdfVisits(prev => ({ recent: prev.recent.filter(keep), session: prune(prev.session) }));
+    };
+    const tabModalOpen = recentOpen || fileDialogOpen || printOpen || pageToolsOpen || lineOpen || Boolean(exportRequest || importRequest || passwordRequest || closeRequest || pixelEdit || erasePage || featurePage) || settingsOpen || showShortcuts;
     const tabBlockedRef = useRef(false);
     tabBlockedRef.current = !!busy || tabModalOpen || inlineEditing;
     const totalBytes = sources.reduce((sum, source) => sum + source.fileSize, 0);
@@ -743,6 +774,54 @@ function AppWorkspace() {
             setBusy('');
         }
     }, [askPassword, commit, notify, openTab, stashActiveTab, restoreTab, publishTabs]);
+    // Use the ordinary open path, including password prompts and project validation.
+    // No native handles, PDF data, credentials or unsaved edits go into history.
+    const reopen = async (session: PdfSession) => {
+        if (restoring.current || busyRef.current || inlineEditingRef.current || !status?.engineReady) return;
+        restoring.current = true;
+        const opened = new Map<string, string>();
+        const misses: string[] = [];
+        const find = (path: string) => tabsRef.current.find(tab => {
+            const value = tab.id === activeTabRef.current ? currentSnapshot.current : tab.snapshot;
+            return [tab.path, value.projectPath].some(p => p && normalizePath(p) === normalizePath(path));
+        });
+        try {
+            stashActiveTab();
+            for (const entry of session.files) {
+                const existing = find(entry.path);
+                if (!existing) await loadPaths([entry.path], false);
+                const tab = find(entry.path);
+                if (!tab) { misses.push(entry.path.split(/[\\/]/).pop()!); continue; }
+                opened.set(entry.path, tab.id);
+                if (!existing) {
+                    const resumed = { ...tab, snapshot: resumePage(tab.snapshot, entry) };
+                    tabsRef.current = tabsRef.current.map(v => v.id === tab.id ? resumed : v);
+                    restoreTab(resumed, resumed.snapshot.activeId);
+                }
+            }
+            stashActiveTab();
+            const chosen = opened.get(session.active) ?? Array.from(opened.values()).at(-1);
+            const selected = tabsRef.current.find(v => v.id === chosen);
+            if (selected) {
+                restoreTab(selected, selected.snapshot.activeId);
+                const split = session.split;
+                if (split) {
+                    const [left, right] = split.tabs.map(path => opened.get(path));
+                    if (left && right && left !== right)
+                        setReaderSplit({ direction: split.direction, tabs: [left, right] });
+                }
+                publishTabs([...tabsRef.current]);
+            }
+            if (misses.length) notify(t('未能打开', 'Could not open') + ' · ' + misses.join(', '), 'error');
+        } finally { restoring.current = false; }
+    };
+    const lastSession = !tabs.length ? pdfVisits.session : previousSession;
+    const resumeLast = lastSession ? () => void reopen(lastSession) : undefined;
+    const recentItems = pdfVisits.recent.map(entry => ({
+        key: entry.path, name: entry.path.split(/[\\/]/).pop()!, detail: entry.path,
+        tag: t('第 ' + (entry.page + 1) + ' 页', 'Page ' + (entry.page + 1)), time: entry.time,
+        open: () => void reopen({ files: [entry], active: entry.path }),
+    }));
     const chooseFiles = useCallback(async (append = false) => {
         if (busyRef.current || fileDialogOpenRef.current || !status?.engineReady)
             return;
@@ -1374,6 +1453,9 @@ function AppWorkspace() {
       <header className="app-header" ref={appHeader}>
         <div className="header-title"><div className="brand-lockup" aria-label={t("Jerrivell PDF")}><img className="brand-icon" src={brandIcon} alt=""/><div className="wordmark">Jerrivell<span>PDF</span></div></div><div className="header-divider"/><div className="document-title-group"><h1 title={title || t("你的 PDF 工作台")}>{title || t("你的 PDF 工作台")}</h1><div className="document-subtitle">{pages.length ? <><span className={dirty ? 'status-dot modified' : 'status-dot'}/>{dirty ? t("有未保存的修改") : projectPath ? t("可编辑项目", "Editable project") : savedPath ? t("副本已保存") : t("原始文档")}<span className="meta-dot">·</span>{t(`${pages.length} 页`, `${pages.length} pages`)}{sources.length > 1 && <><span className="meta-dot">·</span>{t(`${sources.length} 个来源`, `${sources.length} sources`)}</>}</> : <>{t("Jerry 的本地 PDF 工作台")}</>}</div></div></div>
         <nav className="floating-navigation" aria-label={t('主导航')}>
+          <RecentFiles items={recentItems} english={language === 'en-US'} disabled={!!busy || !status?.engineReady || inlineEditing}
+            restore={resumeLast} onToggle={setRecentOpen} remove={key => forgetPdf(key)} clear={() => forgetPdf()}
+            subtitle={t('重新打开已保存的文件，恢复页码、缩放和分屏。未保存的编辑不在记录中。', 'Reopen saved files with page, zoom and split view. Unsaved edits are excluded.')}/>
           <button className="rail-button rail-open" onClick={() => void chooseFiles()} disabled={!!busy || !status?.engineReady} title={t('打开 PDF · Ctrl+O')}><FolderOpen size={18}/><span>{t('打开')}</span></button>
           <button className={`rail-button ${pages.length && panel === 'pages' && !sidebarCollapsed && !pageToolsOpen ? 'active' : ''}`} aria-pressed={!!pages.length && panel === 'pages' && !sidebarCollapsed && !pageToolsOpen} onClick={() => { setPanel('pages'); setSidebarCollapsed(value => panel === 'pages' ? !value : false); }} disabled={!pages.length} title={t('页面工作台')}><Layers3 size={18}/><span>{t('页面')}</span></button>
           <button className={`rail-button ${pages.length && panel === 'search' && !sidebarCollapsed ? 'active' : ''}`} aria-pressed={!!pages.length && panel === 'search' && !sidebarCollapsed} onClick={() => { setPanel('search'); setSidebarCollapsed(false); window.setTimeout(() => searchField.current?.focus(), 50); }} disabled={!pages.length} title={t('查找文字 · Ctrl+F')}><Search size={18}/><span>{t('查找')}</span></button>
@@ -1410,7 +1492,15 @@ ${tab.path}`} disabled={!!busy || tabModalOpen} onClick={() => activateTab(tab.i
         <div className="welcome-topline"><span className="workspace-label"><span className="tiny-grid">✦</span> LOCAL WORKSPACE</span><span className="edition-label">{t("为文档留一点呼吸的空间")}</span></div>
         <section className={`welcome-dropzone ${draggingFile ? 'drag-active' : ''}`}>
           <div className="welcome-copy"><span className="eyebrow"><span />{t("从一份 PDF 开始")}</span><h2>{t("每一页\uFF0C")}<br />{t("都在掌控之中")}<span className="heading-period">。</span></h2><p>{t("阅读\u3001搜索\u3001整理与合并\u3002")}<br />{t("把繁琐留给工具\uFF0C把专注留给自己\u3002")}</p><button className="button primary welcome-open" onClick={() => void chooseFiles()} disabled={!!busy || !status?.engineReady}>{busy || checkingEngine ? <LoaderCircle size={18} className="spin"/> : <FolderOpen size={18}/>}{t("打开 PDF")}<kbd>Ctrl O</kbd></button><span className="drop-hint">{t("或将文件拖到这里\uFF0C也可以一次打开多份")}</span></div>
-          <div className="paper-scene" aria-hidden="true"><div className="scene-orbit orbit-one"/><div className="scene-orbit orbit-two"/><div className="floating-spark spark-one">✦</div><div className="floating-spark spark-two">+</div><div className="paper-card paper-back"/><div className="paper-card paper-front"><div className="paper-top"><span className="paper-logo"/><span className="paper-date">YOUR NEXT CHAPTER</span></div><div className="paper-mini-title">Ideas, in order.</div><div className="paper-mini-subtitle">Every page has a place.</div><div className="paper-art"><div className="art-disc"/><div className="art-arch"/><div className="art-square"/></div><div className="paper-lines"><i /><i /><i /></div><div className="paper-footer"><span>JERRIVELL / NOTES</span><span>01</span></div></div><div className="scene-badge"><Check size={14} strokeWidth={2.5}/>{t("让文档井然有序")}</div></div>
+          {recentItems.length ? <section className="visit-home">
+            <header><strong>{t('最近访问','Recent files')}</strong>
+              {resumeLast && <button type="button" disabled={!!busy || !status?.engineReady} onClick={resumeLast}>
+                {t('恢复上次工作区','Restore last workspace')} · {lastSession?.files.length}</button>}
+            </header>
+            {recentItems.slice(0, 5).map(item => <button key={item.key} title={item.detail} disabled={!!busy || !status?.engineReady} onClick={item.open}>
+              <FileText size={17}/><span><b>{item.name}</b><small>{item.detail}</small></span><small>{item.tag}</small>
+            </button>)}
+          </section> : <div className="paper-scene" aria-hidden="true"><div className="scene-orbit orbit-one"/><div className="scene-orbit orbit-two"/><div className="floating-spark spark-one">✦</div><div className="floating-spark spark-two">+</div><div className="paper-card paper-back"/><div className="paper-card paper-front"><div className="paper-top"><span className="paper-logo"/><span className="paper-date">YOUR NEXT CHAPTER</span></div><div className="paper-mini-title">Ideas, in order.</div><div className="paper-mini-subtitle">Every page has a place.</div><div className="paper-art"><div className="art-disc"/><div className="art-arch"/><div className="art-square"/></div><div className="paper-lines"><i /><i /><i /></div><div className="paper-footer"><span>JERRIVELL / NOTES</span><span>01</span></div></div><div className="scene-badge"><Check size={14} strokeWidth={2.5}/>{t("让文档井然有序")}</div></div>}
         </section>
         <section className="welcome-features" aria-label={t("工作台能力")}><div className="feature-card"><span className="feature-icon violet"><Layers3 size={20}/></span><div><h3>{t("页面\uFF0C自由组合")}</h3><p>{t("拖动排序\u3001旋转与删除\uFF0C多份文档轻松合一\u3002")}</p></div><span className="feature-number">01</span></div><div className="feature-card"><span className="feature-icon blue"><Search size={20}/></span><div><h3>{t("阅读\uFF0C找到重点")}</h3><p>{t("清晰预览\u3001文字搜索\uFF0C一步跳转到目标页面\u3002")}</p></div><span className="feature-number">02</span></div><div className="feature-card"><span className="feature-icon mint"><ShieldCheck size={20}/></span><div><h3>{t("文件\uFF0C留在本地")}</h3><p>{t("离线处理并保存副本\uFF0C让原始文件安心保留\u3002")}</p></div><span className="feature-number">03</span></div></section>
         <footer className="welcome-footer"><span><span className={`status-dot ${status?.engineReady ? '' : 'muted'}`}/>{checkingEngine ? t("正在准备工作台\u2026") : status?.engineReady ? t("工作台已就绪") : t("等待桌面环境")}</span><span>OPEN SOURCE. OPEN POSSIBILITIES.</span></footer>

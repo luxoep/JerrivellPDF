@@ -7,6 +7,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src-tauri/solidworks/Core/DrawingData.cs" />
+    <Compile Include="../../src-tauri/solidworks/Core/DrawingText.cs" />
+    <Compile Include="../../src-tauri/solidworks/Core/DrawingComparison.cs" />
+    <Compile Include="../../src-tauri/solidworks/Core/ConversionRules.cs" />
     <Compile Include="../../src-tauri/solidworks/Core/DrawingHistoryComparison.cs" />
     <Compile Include="../../src-tauri/solidworks/Core/DrawingHistoryPdf.cs" />
     <Compile Include="../../src-tauri/solidworks/Native/PdmArchiveMonitor.cs" />

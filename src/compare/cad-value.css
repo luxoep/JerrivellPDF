@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+.cad-frames { display: inline-flex; flex-direction: column; align-items: start; max-width: 100%; vertical-align: middle; overflow-x: auto; }
+.cad-frame { display: inline-flex; flex: none; border: 1px solid currentColor; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cad-frame + .cad-frame { margin-top: -1px; }
+.cad-frame > * { padding: 1px 4px; display: flex; align-items: center; font-family: 'Segoe UI', 'Segoe UI Symbol', sans-serif; }
+.cad-frame > b { justify-content: center; min-width: 23px; font: 16px/1.15 'Segoe UI Symbol','Cambria Math',sans-serif; }
+.cad-frame > span { border-left: 1px solid currentColor; }
+.cad-frame > [data-diff=true], .cad-change { background: #fff0cf; color: #844405; }
+.cad-change { border-radius: 2px; }
+.cad-workspace .visit-trigger { gap: 4px; }
+@media (max-width: 850px) { .cad-header .visit-trigger > span { display: none; } }

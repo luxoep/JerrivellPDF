@@ -159,7 +159,7 @@ internal static partial class DrawingReader
         var annotation = display.GetAnnotation() as IAnnotation;
         if (IsHidden(annotation)) return null;
         var data = display.GetDisplayData() as IDisplayData;
-        var visible = DisplayText(data);
+        var visible = DrawingText.NormalizeAngles(DisplayText(data));
         var textBounds = TextBounds(data);
         var context = string.Join(" ", new[]
         {
@@ -173,9 +173,10 @@ internal static partial class DrawingReader
         var type = (swDimensionType_e)display.Type2;
         var anchor = Position(annotation);
         var identity = DimensionIdentity(typed?.FullName);
-        bool angular = type is swDimensionType_e.swAngularDimension or swDimensionType_e.swAngularOrdinateDimension;
+        bool angular = type is swDimensionType_e.swAngularDimension or swDimensionType_e.swAngularOrdinateDimension ||
+            type != swDimensionType_e.swChamferDimension && DrawingText.IsDisplayedAngle(visible);
         var kind = angular ? MarkKind.Angle : MarkKind.Dimension;
-        string name = type switch
+        string name = angular ? "角度" : type switch
         {
             swDimensionType_e.swDiameterDimension or swDimensionType_e.swDiametricLinearDimension => "直径尺寸",
             swDimensionType_e.swRadialDimension or swDimensionType_e.swRadialLinearDimension => "半径尺寸",
@@ -251,8 +252,8 @@ internal static partial class DrawingReader
                 reason ??= "无法从图面确定名义值和上下公差。";
         }
 
-        string signature = tolerance + "|" + Normalize(context);
-        return scope.Mark(kind, name, identity, type.ToString(), signature, visible, layout, values, anchor, reason, textBounds);
+        string signature = tolerance + "|" + Normalize(DrawingText.NormalizeAngles(context));
+        return scope.Mark(kind, name, identity, angular ? "ANGLE" : type.ToString(), signature, visible, layout, values, anchor, reason, textBounds);
     }
 
     private static DrawingMark? ReadGdt(ReadScope scope, IGtol gdt, bool compareHistory)
@@ -299,7 +300,10 @@ internal static partial class DrawingReader
                 var diameter = Strings(gdt.GetFrameDiameterSymbols(index));
                 signatures.Add(string.Join("|", symbols.Concat(diameter).Concat(fields.Skip(2)).Select(Normalize)) +
                     "|" + composite);
-                formatted.Add(string.Join(" / ", fields.Where(field => !string.IsNullOrWhiteSpace(field))));
+                var zone = (diameter.FirstOrDefault() == "True" ? "<MOD-DIAM> " : "") +
+                    fields[0] + symbols.ElementAtOrDefault(1);
+                formatted.Add(string.Join(" ", new[] { symbols.FirstOrDefault(), zone, fields[1] }
+                    .Concat(fields.Skip(2)).Where(field => !string.IsNullOrWhiteSpace(field))));
             }
         }
         catch (COMException)
@@ -310,7 +314,20 @@ internal static partial class DrawingReader
         var visible = DrawingText.ReadGdt(displayed);
         if (visible is not null && (activeFrames == 0 || visible.Measurements.Count == activeFrames) &&
             (issue is not null || fieldsByFrame.Count == 0 || fieldsByFrame.All(field => field.Values.Count == 1)))
+        {
+            // The display stream carries the drawn diameter and precision. The native
+            // frame also carries datum modifiers and composite-frame relationships.
+            if (issue is null && fieldsByFrame.Count == activeFrames && activeFrames > 0)
+            {
+                if (!fieldsByFrame.Select(field => field.Values[0].Value)
+                        .SequenceEqual(visible.Measurements.Select(field => field.Values[0].Value)))
+                    annotationIssue ??= "公差框数值或分框结构待确认。";
+                visible = visible with { Signature = visible.Signature + "|" + string.Join(";", signatures) };
+            }
             return scope.Parsed(visible, "形位公差", identity, "GDT", displayed, anchor, annotationIssue, bounds);
+        }
+        if (visible is not null && visible.Measurements.Count != activeFrames)
+            issue ??= "公差框数值或分框结构待确认。";
 
         if (fieldsByFrame.Count == 0) issue ??= "未读到可核验的公差框数值。";
         if (string.IsNullOrEmpty(displayed)) displayed = string.Join(" · ", formatted);
@@ -355,7 +372,20 @@ internal static partial class DrawingReader
             DrawingText.TryReadRoughness(rendered[0], out var renderedValue))
             fields.Add(renderedValue);
         if (fields.Count == 0) reason ??= "粗糙度符号未读到 Ra 数值。";
+        // Different clients store a lone printed value in either limit slot.
+        // Keep both roles for a true two-limit symbol and for explicit limit text.
+        if (fields.Count == 1 && rendered.Length == 1 &&
+            DrawingText.TryReadRoughness(rendered[0], out var shown))
+        {
+            var field = fields[0];
+            if (shown.Values[0].Value != field.Values[0].Value ||
+                (shown.Unit != MeasurementUnit.Inferred && field.Unit != MeasurementUnit.Inferred && shown.Unit != field.Unit))
+                reason ??= "粗糙度参数或数值格式待确认。";
+            else if (!compareHistory)
+                fields[0] = field with { Label = "Ra", Unit = shown.Unit == MeasurementUnit.Inferred ? field.Unit : shown.Unit };
+        }
         string signature = $"{symbol.GetSymbol()}|{symbol.GetSymbolAllAround()}|{symbol.GetSymbolSurfaceTexture()}";
+        if (compareHistory) signature += "|" + string.Join("|", fields.Select(field => field.Label));
         return scope.Parsed(new ParsedDrawingText(MarkKind.Roughness, signature, fields, reason),
             "粗糙度 Ra", compareHistory ? HistoryIdentity(annotation) : "", "SURFACE", displayed,
             Position(annotation), AnnotationIssue(annotation),
@@ -379,8 +409,14 @@ internal static partial class DrawingReader
                 parsed = resolved;
             }
         }
-        if (parsed is null) return null;
-        return scope.Parsed(parsed, TextMarkName(parsed.Kind), "", "NOTE", text, Position(annotation),
+        if (parsed is null)
+        {
+            if (!ResolvedNoteText(text)) text = DisplayText(data);
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            parsed = DrawingText.PlainNote(text);
+        }
+        return scope.Parsed(parsed, parsed.Measurements.Count == 0 && parsed.Kind == MarkKind.MixedText
+                ? "文字标注" : TextMarkName(parsed.Kind), HistoryIdentity(annotation), "NOTE", text, Position(annotation),
             AnnotationIssue(annotation), TextBounds(data));
     }
 
@@ -399,8 +435,9 @@ internal static partial class DrawingReader
             else
                 reason ??= HistoryTextMissing;
         }
-        return scope.Mark(MarkKind.MixedText, titleBlock ? "标题栏文字" : "文字标注", HistoryIdentity(annotation),
-            "NOTE", "", text, MarkLayout.Single, [], Position(annotation), reason, TextBounds(data));
+        var kind = titleBlock ? MarkKind.MixedText : DrawingText.ReadNote(text)?.Kind ?? MarkKind.MixedText;
+        return scope.Mark(kind, titleBlock ? "标题栏文字" : kind == MarkKind.MixedText ? "文字标注" : TextMarkName(kind),
+            HistoryIdentity(annotation), "NOTE", "", text, MarkLayout.Single, [], Position(annotation), reason, TextBounds(data));
     }
 
     private static bool ResolvedNoteText(string text) => text.Length > 0 &&
@@ -525,6 +562,7 @@ internal static partial class DrawingReader
         MarkKind.Dimension => "孔标注",
         MarkKind.Angle => "角度说明",
         MarkKind.Roughness => "粗糙度 Ra",
+        MarkKind.GeometricTolerance => "形位公差",
         MarkKind.Mass => "重量",
         MarkKind.Area => "面积",
         _ => "混排文字"

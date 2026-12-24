@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+.visit-dialog, .visit-home { color: #203c4c; border: 1px solid #d8dfda; background: #fffefa; border-radius: 12px; box-shadow: 0 16px 45px #18384419; font: 13px/1.45 'Segoe UI','Microsoft YaHei UI',sans-serif; text-align: left; }
+.visit-dialog { padding: 0; margin: auto; width: min(620px,94vw); overflow: hidden; }
+.visit-dialog::backdrop { background: #0b223852; }
+.visit-dialog > section { display: flex; flex-direction: column; max-height: min(80dvh,670px); padding: 18px; gap: 12px; }
+.visit-home { flex: 1; min-width: 0; max-width: 510px; padding: 16px; }
+:is(.visit-home,.visit-dialog) :is(header,footer,button,.visit-resume,.visit-item,.visit-search) { display: flex; align-items: center; gap: 10px; }
+:is(.visit-home,.visit-dialog) header { font-size: 16px; }
+:is(.visit-home,.visit-dialog) button { font: inherit; cursor: pointer; background: transparent; color: inherit; padding: 6px 8px; border: 0; border-radius: 6px; text-align: left; }
+:is(.visit-home,.visit-dialog) button:disabled { opacity: .5; cursor: default; }
+:is(.visit-home,.visit-dialog) button:hover:not(:disabled) { background: #ecf2f2; color: #123753; }
+:is(.visit-home,.visit-dialog) header button { margin-left: auto; color: #215876; font-size: 13px; }
+.visit-home header { margin-bottom: 10px; }
+.visit-dialog .visit-resume { gap: 12px; padding: 10px; border-radius: 8px; background: #eef4f5; font-size: 12px; color: #486373; }
+.visit-dialog .visit-resume button { flex: none; background: #214d67; color: white; min-height: 33px; }
+.visit-dialog .visit-resume button:hover:not(:disabled) { background: #143951; color: white; }
+.visit-dialog .visit-search { border: 1px solid #ccd8da; padding: 7px 10px; border-radius: 7px; }
+.visit-search:focus-within { outline: 2px solid #2876a1; }
+.visit-dialog .visit-search input { flex: 1; width: 0; font: inherit; color: inherit; background: transparent; border: 0; outline: 0; }
+.visit-list { overflow-y: auto; min-height: 40px; }
+.visit-list p { text-align: center; color: #536e7a; }
+.visit-item { border-top: 1px solid #e7ece9; }
+.visit-item > button:first-child, .visit-home > button { min-width: 0; flex: 1; width: 100%; padding-block: 10px; }
+:is(.visit-item,.visit-home) button > span:first-of-type { min-width: 0; flex: 1; }
+:is(.visit-dialog,.visit-home) :is(b,small) { display: block; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+:is(.visit-dialog,.visit-home) small { color: #586f79; font-size: 11px; }
+.visit-meta { flex: none; font-size: 12px; color: #285979; text-align: right; }
+.visit-dialog footer { border-top: 1px solid #e0e6e5; padding-top: 10px; }
+.visit-dialog footer small { margin-right: auto; white-space: normal; }
+.visit-dialog footer button { flex: none; font-size: 12px; color: #834532; }
+@media(max-width:780px){ .welcome:has(.visit-home) .welcome-dropzone { flex-direction: column; justify-content: start; align-items: stretch; gap: 20px; min-height: auto; } .visit-home { max-width: none; } }
+@media(max-width:500px){ .visit-dialog .visit-resume { align-items: start; flex-direction: column; } .visit-meta small { display: none; } }
